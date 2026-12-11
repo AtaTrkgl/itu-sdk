@@ -47,6 +47,7 @@ USAGE = """[bold]itu[/] — Istanbul Technical University from the command line 
   [cyan]itu list[/] \\[service]                   list methods ([cyan]--json[/] for a machine-readable catalog)
   [cyan]itu[/] <service> <method> \\[args]        call a method
   [cyan]itu[/] <service> <method> [cyan]--help[/]        show a method's parameters
+  [cyan]itu setup[/]                            add the `itu` folder to PATH (run as `python -m itu_sdk setup`)
   [cyan]itu skills install[/] \\[--target claude|codex|gemini|all|DIR] \\[--project]
 
 [bold]Services[/]
@@ -161,6 +162,8 @@ def dispatch(opts: Options, args: list[str]) -> int:
         return cmd_whoami(opts)
     if command == "list":
         return cmd_list(opts, rest)
+    if command == "setup":
+        return cmd_setup(opts, rest)
     if command == "skills":
         from itu_sdk.cli.skills import cmd_skills
         return cmd_skills(opts, rest, console)
@@ -218,6 +221,37 @@ def cmd_login(opts: Options, rest: list[str]) -> int:
     else:
         console.print(f"[green]Logged in as[/] [bold]{escape(info['name'] or username)}[/]. "
                       f"[dim]Password saved in the OS keyring.[/]")
+    return EXIT_OK
+
+
+def cmd_setup(opts: Options, rest: list[str]) -> int:
+    """Make the `itu` command reachable from any new terminal (adds its folder to PATH)."""
+    from itu_sdk import setup_path
+
+    check_only = "--check" in rest
+    if check_only:
+        st, changed = setup_path.status(), []
+    else:
+        st, changed = setup_path.ensure_on_path()
+    venv = setup_path.in_virtualenv()
+    if opts.json:
+        output.print_json({"itu_folder": str(st.folder) if st.folder else None, "on_path": st.on_path,
+                           "virtualenv": venv, "changed": changed})
+        return EXIT_OK if st.on_path or venv else EXIT_API
+    if st.folder is None:
+        err.print("[red]Couldn't find the installed `itu` command.[/] Reinstall with `python -m pip install --user itu-sdk`.")
+        return EXIT_API
+    if changed:
+        for c in changed:
+            console.print(f"[green]Added[/] {escape(c)}")
+        console.print("[bold]Open a new terminal[/] (and restart any AI agent apps) to use `itu`.")
+    elif st.on_path:
+        console.print(f"[green]`itu` is on PATH[/] [dim]({escape(str(st.folder))})[/]")
+    elif venv:
+        console.print(f"[yellow]Running inside a virtual environment[/]: `itu` works while it's activated. "
+                      f"Install with `python -m pip install --user itu-sdk` outside it to use `itu` everywhere.")
+    else:
+        console.print(f"[yellow]Not on PATH:[/] {escape(str(st.folder))}. Run `itu setup` (or `python -m itu_sdk setup`) to add it.")
     return EXIT_OK
 
 

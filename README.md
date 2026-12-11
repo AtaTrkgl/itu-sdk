@@ -12,12 +12,33 @@ Logging in is plain HTTP through ITU's SSO (girisv3), no browser needed.
 
 ## Install
 
-```bash
-pip install itu-sdk          # from PyPI, once published
-pip install -e .             # from a clone of this repo
+Python 3.10+. The install scripts install the package for your user **and put the `itu` command on PATH**:
+
+```powershell
+# Windows (PowerShell), from a clone of this repo
+.\install.ps1 -Source . -Skills        # -Skills also installs the AI-agent skill
 ```
 
-Python 3.10+.
+```bash
+# macOS / Linux
+./install.sh . --skills
+```
+
+Without `-Source` / a path they install `itu-sdk` from PyPI (once published).
+
+Installing with pip directly works too, but pip can't change PATH. Afterwards run:
+
+```bash
+pip install --user itu-sdk             # or: pip install --user -e .
+python -m itu_sdk setup                # adds the folder with `itu` to your PATH
+```
+
+`itu setup` appends the folder to your user PATH on Windows (registry `HKCU\Environment`), or adds an
+`export PATH=...` line to `~/.profile`, `~/.bashrc` and `~/.zshrc` on macOS/Linux. It does nothing inside a
+virtual environment, where activation already puts `itu` on PATH. `itu setup --check` only reports.
+Open a new terminal afterwards (and restart AI agent apps). `python -m itu_sdk ...` runs the CLI even without PATH.
+
+[pipx](https://pipx.pypa.io) also works: `pipx install itu-sdk` then `pipx ensurepath`.
 
 ## Command line: `itu`
 
