@@ -1,0 +1,96 @@
+import json
+
+import pytest
+
+import itu_sdk.client
+from itu_sdk.cli.main import main
+
+
+class FakeKepler:
+    def __init__(self):
+        self.calls = []
+
+    def current_semester_id(self):
+        return 42
+
+    def get_letter_grades(self, semester_id):
+        self.calls.append(("get_letter_grades", semester_id))
+        return {"sinifHarfNotuResultList": [{"crn": "1", "harfNotu": "AA"}]}
+
+    def get_transcript_en(self):
+        return {"belgeAsByteArray": "JVBERi0" * 100}
+
+    def register_courses(self, add=None, drop=None):
+        self.calls.append(("register_courses", add, drop))
+        return []
+
+
+class FakeSDK:
+    def __init__(self):
+        self.kepler = FakeKepler()
+        self.saved = 0
+
+    def site(self, name):
+        return self.kepler
+
+    def save_session(self):
+        self.saved += 1
+
+
+@pytest.fixture
+def sdk(monkeypatch):
+    fake = FakeSDK()
+    monkeypatch.setattr(itu_sdk.client.ItuSDK, "from_saved", classmethod(lambda cls, use_cache=True: fake))
+    return fake
+
+
+def test_call_with_auto_default(sdk, capsys):
+    assert main(["kepler", "getLetterGrades", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["sinifHarfNotuResultList"][0]["harfNotu"] == "AA"
+    assert sdk.kepler.calls == [("get_letter_grades", 42)]
+    assert sdk.saved == 1
+
+
+def test_blobs_are_elided_and_saved(sdk, capsys, tmp_path):
+    assert main(["kepler", "get_transcript_en", "--json", "--save", str(tmp_path)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["belgeAsByteArray"].startswith("<base64 PDF")
+    assert len(list(tmp_path.glob("*.pdf"))) == 1
+
+
+def test_write_needs_yes(sdk, capsys):
+    assert main(["kepler", "register_courses", "--add", "12345", "--json"]) == 2
+    assert sdk.kepler.calls == []
+    assert main(["kepler", "register_courses", "--add", "12345", "--yes", "--json"]) == 0
+    assert sdk.kepler.calls == [("register_courses", ["12345"], None)]
+
+
+def test_not_logged_in(capsys):
+    assert main(["kepler", "get_semesters", "--json"]) == 3
+    assert json.loads(capsys.readouterr().err)["error"] == "not_logged_in"
+
+
+def test_unknown_method_suggests(capsys):
+    assert main(["kepler", "get_leter_grades", "--json"]) == 2
+    assert "get_letter_grades" in capsys.readouterr().err
+
+
+def test_list_json(capsys):
+    assert main(["list", "--json"]) == 0
+    catalog = json.loads(capsys.readouterr().out)
+    assert set(catalog) == {"kepler", "ninova", "helper"}
+    grades = next(m for m in catalog["kepler"] if m["name"] == "get_letter_grades")
+    assert grades["params"][0]["auto_default"]
+
+
+def test_method_help(capsys):
+    assert main(["ninova", "get_files", "--help"]) == 0
+    assert "--class-files" in capsys.readouterr().out
+
+
+def test_helper_needs_no_login(monkeypatch, capsys):
+    from itu_sdk import itu_helper as helper_mod
+
+    monkeypatch.setattr(helper_mod.ItuHelper, "search_buildings", lambda self, query="": [helper_mod.Building("BBB", "Bilgisayar", "Ayazağa")])
+    assert main(["helper", "search_buildings", "bilgisayar", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == [{"code": "BBB", "name": "Bilgisayar", "campus": "Ayazağa"}]

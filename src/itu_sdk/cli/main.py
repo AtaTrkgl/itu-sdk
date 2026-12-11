@@ -1,0 +1,460 @@
+"""
+The `itu` command.
+
+    itu                                   interactive explorer
+    itu login [username] [password]      save credentials (password goes to the OS keyring)
+    itu logout | itu whoami
+    itu list [service]                    methods and their parameters (add --json for a machine-readable catalog)
+    itu <service> <method> [args...]      call a method, e.g. `itu kepler getPersonalInfo --json`
+    itu <service> <method> --help         a method's parameters and documentation
+    itu skills install|path|show          agent skills for Claude, Codex/GPT and Gemini
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import sys
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from rich import box
+from rich.console import Console
+from rich.markup import escape
+from rich.panel import Panel
+from rich.prompt import Prompt
+from rich.table import Table
+
+from itu_sdk import __version__, registry
+from itu_sdk.cli import output
+from itu_sdk.cli.args import UsageError, describe_type, missing_required, parse_call
+from itu_sdk.cli.defaults import AUTO_PARAMS, Defaults
+from itu_sdk.errors import ITULoginError, ItuError, KeplerAPIError, NinovaAPIError, NotLoggedInError
+
+EXIT_OK, EXIT_API, EXIT_USAGE, EXIT_AUTH = 0, 1, 2, 3
+
+console = Console()
+err = Console(stderr=True)
+
+USAGE = """[bold]itu[/] — Istanbul Technical University from the command line ([dim]v{version}[/])
+
+[bold]Usage[/]
+  [cyan]itu[/]                                  interactive explorer
+  [cyan]itu login[/] \\[username] \\[password]      save your ITU login (password stored in the OS keyring)
+  [cyan]itu logout[/] | [cyan]itu whoami[/]
+  [cyan]itu list[/] \\[service]                   list methods ([cyan]--json[/] for a machine-readable catalog)
+  [cyan]itu[/] <service> <method> \\[args]        call a method
+  [cyan]itu[/] <service> <method> [cyan]--help[/]        show a method's parameters
+  [cyan]itu skills install[/] \\[--target claude|codex|gemini|all|DIR] \\[--project]
+
+[bold]Services[/]
+{services}
+
+[bold]Examples[/]
+  itu kepler getPersonalInfo
+  itu kepler get_letter_grades              [dim]# semester_id defaults to the current semester[/]
+  itu kepler get-term-grades --class-id 123456
+  itu ninova get_assignments "BLG 101E" --json
+  itu helper search_lessons --course BLG --day tuesday --available-only
+
+[bold]Options[/] (any position)
+  --json          raw JSON on stdout (for scripts and AI agents)
+  --save DIR      also write the result to DIR (PDFs and downloads are decoded)
+  --full          keep base64 blobs (PDFs, photos) in the output
+  -y, --yes       confirm a method that changes data (course registration, contacts)
+  -v, --verbose   debug logging
+"""
+
+
+@dataclass
+class Options:
+    json: bool = False
+    save: Path | None = None
+    full: bool = False
+    yes: bool = False
+    verbose: bool = False
+    help: bool = False
+
+
+def split_options(argv: list[str]) -> tuple[Options, list[str]]:
+    opts, rest = Options(), []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "--json":
+            opts.json = True
+        elif a in ("-y", "--yes"):
+            opts.yes = True
+        elif a == "--full":
+            opts.full = True
+        elif a in ("-v", "--verbose"):
+            opts.verbose = True
+        elif a in ("-h", "--help"):
+            opts.help = True
+        elif a == "--save" or a.startswith("--save="):
+            if "=" in a:
+                value = a.split("=", 1)[1]
+            else:
+                i += 1
+                if i >= len(argv):
+                    raise UsageError("--save needs a folder.")
+                value = argv[i]
+            opts.save = Path(value)
+        elif a == "--":
+            rest.extend(argv[i + 1:])
+            break
+        else:
+            rest.append(a)
+        i += 1
+    return opts, rest
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    _utf8_stdio()
+    try:
+        opts, args = split_options(argv)
+    except UsageError as e:
+        err.print(f"[red]{escape(str(e))}[/]")
+        return EXIT_USAGE
+    _setup_logging(opts.verbose)
+
+    try:
+        return dispatch(opts, args)
+    except UsageError as e:
+        return _fail(opts, "usage", str(e), EXIT_USAGE)
+    except NotLoggedInError as e:
+        return _fail(opts, "not_logged_in", str(e), EXIT_AUTH)
+    except ITULoginError as e:
+        return _fail(opts, "login_failed", str(e), EXIT_AUTH)
+    except KeplerAPIError as e:
+        return _fail(opts, "kepler_error", str(e), EXIT_API, status_code=e.status_code, body=e.body)
+    except NinovaAPIError as e:
+        return _fail(opts, "ninova_error", str(e), EXIT_API, status_code=e.status_code)
+    except (ItuError, ValueError, OSError) as e:
+        return _fail(opts, type(e).__name__, str(e), EXIT_API)
+    except KeyboardInterrupt:
+        err.print("[yellow]Cancelled.[/]")
+        return 130
+
+
+def dispatch(opts: Options, args: list[str]) -> int:
+    if not args:
+        if opts.help:
+            return print_usage()
+        from itu_sdk.cli.explorer import run_explorer
+        return run_explorer()
+
+    command, rest = args[0], args[1:]
+    if command in ("help",):
+        return print_usage() if not rest else dispatch(Options(help=True, json=opts.json), rest)
+    if command in ("version", "--version"):
+        print(__version__)
+        return EXIT_OK
+    if command == "login":
+        return cmd_login(opts, rest)
+    if command == "logout":
+        return cmd_logout(opts)
+    if command == "whoami":
+        return cmd_whoami(opts)
+    if command == "list":
+        return cmd_list(opts, rest)
+    if command == "skills":
+        from itu_sdk.cli.skills import cmd_skills
+        return cmd_skills(opts, rest, console)
+
+    service = registry.find_service(command)
+    if service is None:
+        raise UsageError(f"Unknown command or service {command!r}. Services: {', '.join(registry.SERVICES)}. See `itu --help`.")
+    if not rest:
+        return cmd_list(opts, [service])
+    method = registry.find(service, rest[0])
+    if method is None:
+        hint = registry.suggest(service, rest[0])
+        more = f" Did you mean: {', '.join(hint)}?" if hint else ""
+        raise UsageError(f"{service} has no method {rest[0]!r}.{more} See `itu list {service}`.")
+    if opts.help:
+        return print_method_help(method, opts)
+    return cmd_call(opts, method, rest[1:])
+
+
+# ------------------------------------------------------------------- commands
+
+def print_usage() -> int:
+    services = "\n".join(f"  [green]{name:<8}[/] {desc}" for name, (_, desc) in registry.SERVICES.items())
+    console.print(USAGE.format(version=__version__, services=services))
+    return EXIT_OK
+
+
+def cmd_login(opts: Options, rest: list[str]) -> int:
+    from itu_sdk.auth import store
+    from itu_sdk.client import ItuSDK
+
+    password_stdin = "--password-stdin" in rest
+    rest = [r for r in rest if r != "--password-stdin"]
+    if len(rest) > 2:
+        raise UsageError("Usage: itu login [username] [password]")
+    username = rest[0] if rest else Prompt.ask("ITU username", console=err).strip()
+    if len(rest) > 1:
+        password = rest[1]
+    elif password_stdin:
+        password = sys.stdin.readline().rstrip("\r\n")
+    else:
+        password = Prompt.ask("ITU password", password=True, console=err)
+    if not username or not password:
+        raise UsageError("Username and password are required.")
+    username = username.removesuffix("@itu.edu.tr")
+
+    sdk = ItuSDK(username, password)
+    with _status(opts, "Logging in to Kepler..."):
+        sdk.kepler.login()
+    store.save_credentials(username, password)
+    sdk.save_session()
+    info = _identity(sdk)
+    if opts.json:
+        output.print_json({"logged_in": True, **info})
+    else:
+        console.print(f"[green]Logged in as[/] [bold]{escape(info['name'] or username)}[/]. "
+                      f"[dim]Password saved in the OS keyring.[/]")
+    return EXIT_OK
+
+
+def cmd_logout(opts: Options) -> int:
+    from itu_sdk.auth import store
+
+    username = store.clear_credentials()
+    if opts.json:
+        output.print_json({"logged_out": True, "username": username})
+    else:
+        console.print(f"Logged out{' ' + escape(username) if username else ''}. Saved password and session removed.")
+    return EXIT_OK
+
+
+def cmd_whoami(opts: Options) -> int:
+    from itu_sdk.client import ItuSDK
+
+    sdk = ItuSDK.from_saved()
+    try:
+        with _status(opts, "Checking the login..."):
+            sdk.kepler.login()
+        info = _identity(sdk)
+    finally:
+        sdk.save_session()
+    if opts.json:
+        output.print_json({"logged_in": True, **info})
+    else:
+        console.print(f"[bold]{escape(info['name'] or info['username'])}[/] ({escape(info['username'])})"
+                      f" [dim]token valid until {info['token_expires']}[/]")
+    return EXIT_OK
+
+
+def cmd_list(opts: Options, rest: list[str]) -> int:
+    wanted = list(registry.SERVICES)
+    if rest:
+        service = registry.find_service(rest[0])
+        if service is None:
+            raise UsageError(f"Unknown service {rest[0]!r}. Services: {', '.join(registry.SERVICES)}")
+        wanted = [service]
+
+    if opts.json:
+        output.print_json({s: [_method_json(m) for m in registry.services()[s]] for s in wanted})
+        return EXIT_OK
+
+    for service in wanted:
+        for group, methods in registry.groups(service).items():
+            table = Table(title=f"{service} · {group}", box=box.ROUNDED, title_style="bold cyan",
+                          header_style="bold", title_justify="left")
+            table.add_column("Method", style="green", no_wrap=True)
+            table.add_column("Parameters", style="yellow")
+            table.add_column("Description")
+            for m in methods:
+                name = m.name + (" [red](writes)[/]" if m.write else "")
+                table.add_row(name, _params_short(m), escape(m.summary))
+            console.print(table)
+    console.print("[dim]Details: itu <service> <method> --help[/]")
+    return EXIT_OK
+
+
+def print_method_help(method: registry.Method, opts: Options) -> int:
+    if opts.json:
+        output.print_json(_method_json(method))
+        return EXIT_OK
+    usage = f"itu {method.service} {method.name} " + " ".join(
+        f"<{p.name}>" if p.required and p.name not in AUTO_PARAMS else f"[{p.cli_name}]" for p in method.params)
+    console.print(Panel(escape(method.doc or method.summary), title=f"[green]{method.service}.{method.name}[/]",
+                        subtitle=escape(method.path), border_style="red" if method.write else "cyan"))
+    console.print(f"[bold]Usage:[/] {escape(usage.strip())}")
+    if method.params:
+        table = Table(box=box.SIMPLE, header_style="bold")
+        for col in ("Parameter", "Type", "Default"):
+            table.add_column(col)
+        for p in method.params:
+            table.add_row(p.cli_name, describe_type(p), escape(_default_text(p)))
+        console.print(table)
+    if method.aliases:
+        console.print(f"[dim]Also callable as: {', '.join(method.aliases)}[/]")
+    if method.write:
+        console.print("[red]This method changes data on ITU's side. It only runs with --yes.[/]")
+    return EXIT_OK
+
+
+def cmd_call(opts: Options, method: registry.Method, tokens: list[str]) -> int:
+    kwargs = parse_call(method, tokens)
+
+    sdk = None
+    if method.service == "helper":
+        from itu_sdk.itu_helper import ItuHelper
+        client: Any = ItuHelper()
+    else:
+        from itu_sdk.client import ItuSDK
+        sdk = ItuSDK.from_saved()
+        client = registry.client_for(sdk, method.service)
+
+    try:
+        if sdk is not None:
+            defaults = Defaults(sdk.kepler)
+            for p in missing_required(method, kwargs):
+                if p.name in AUTO_PARAMS:
+                    with _status(opts, f"Looking up {p.name}..."):
+                        value = defaults.get(p.name)
+                    if value is not None:
+                        kwargs[p.name] = value
+        missing = missing_required(method, kwargs)
+        if missing:
+            raise UsageError(f"{method.name} needs {', '.join(p.cli_name for p in missing)}. "
+                             f"See `itu {method.service} {method.name} --help`.")
+
+        if method.write and not opts.yes:
+            planned = {"would_call": f"{method.service}.{method.name}", "arguments": kwargs,
+                       "note": "This changes data on ITU's side. Re-run with --yes to do it."}
+            if opts.json:
+                print(json.dumps(planned, ensure_ascii=False, indent=2), file=sys.stderr)
+            else:
+                err.print(Panel(escape(json.dumps(planned, ensure_ascii=False, indent=2)),
+                                title="Not done: needs --yes", border_style="yellow"))
+            return EXIT_USAGE
+
+        with _status(opts, f"Calling {method.service}.{method.name}..."):
+            result = getattr(client, method.name)(**kwargs)
+    finally:
+        if sdk is not None:
+            sdk.save_session()
+
+    if method.name == "download_file" and isinstance(result, tuple):
+        filename, content = result
+        target = output.save_download(filename, content, opts.save or Path.cwd())
+        data: Any = {"file": str(target.resolve()), "bytes": len(content)}
+    else:
+        data = output.to_jsonable(result)
+        if opts.save:
+            for path in output.save_result(f"{method.service}_{method.name}", data, opts.save):
+                err.print(f"[green]Saved[/] {escape(str(path))}")
+        if not opts.full:
+            hint = "saved with --save" if opts.save else "use --save DIR to write it to a file, or --full"
+            data = output.elide_blobs(data, hint)
+
+    if opts.json:
+        output.print_json(data)
+    else:
+        output.show(console, data)
+    return EXIT_OK
+
+
+# ------------------------------------------------------------------- helpers
+
+class _NullStatus:
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def _status(opts: Options, message: str):
+    """A spinner on stderr for people; nothing in --json mode or when stderr isn't a terminal."""
+    if opts.json or not err.is_terminal:
+        return _NullStatus()
+    return err.status(message)
+
+
+def _identity(sdk) -> dict:
+    claims = sdk.kepler.claims
+    return {
+        "username": sdk.username,
+        "name": claims.get("display_name") or claims.get("unique_name") or "",
+        "token_expires": datetime.fromtimestamp(sdk.kepler.expires_at).isoformat(timespec="minutes"),
+    }
+
+
+def _params_short(m: registry.Method) -> str:
+    parts = []
+    for p in m.params:
+        if p.required and p.name not in AUTO_PARAMS:
+            parts.append(p.name)
+        else:
+            parts.append(f"[{p.name}]")
+    return escape(", ".join(parts))
+
+
+def _default_text(p: registry.Param) -> str:
+    if p.name in AUTO_PARAMS and p.required:
+        return f"auto: {AUTO_PARAMS[p.name]}"
+    if p.required:
+        return "required"
+    return repr(p.default)
+
+
+def _method_json(m: registry.Method) -> dict:
+    return {
+        "service": m.service,
+        "name": m.name,
+        "group": m.group,
+        "summary": m.summary,
+        "path": m.path,
+        "writes": m.write,
+        "returns": m.returns,
+        "aliases": list(m.aliases),
+        "params": [
+            {"name": p.name, "cli": p.cli_name, "type": describe_type(p), "required": p.required and p.name not in AUTO_PARAMS,
+             "default": None if p.required else output.to_jsonable(p.default),
+             **({"auto_default": AUTO_PARAMS[p.name]} if p.required and p.name in AUTO_PARAMS else {})}
+            for p in m.params
+        ],
+        "cli": f"itu {m.service} {m.name}",
+    }
+
+
+def _fail(opts: Options, kind: str, message: str, code: int, **extra) -> int:
+    if opts.json:
+        payload = {"error": kind, "message": message, **{k: v for k, v in extra.items() if v is not None}}
+        print(json.dumps(payload, ensure_ascii=False, default=str), file=sys.stderr)
+    else:
+        body = extra.get("body")
+        text = message + (f"\n{json.dumps(body, ensure_ascii=False, default=str)[:1500]}" if body else "")
+        err.print(Panel(escape(text), title=kind.replace("_", " "), border_style="red"))
+    return code
+
+
+def _setup_logging(verbose: bool) -> None:
+    from rich.logging import RichHandler
+
+    logging.basicConfig(
+        level=logging.DEBUG if verbose else logging.WARNING, format="%(message)s", datefmt="%H:%M:%S",
+        handlers=[RichHandler(console=err, show_path=False)],
+    )
+    logging.getLogger("urllib3").setLevel(logging.WARNING)
+
+
+def _utf8_stdio() -> None:
+    """Windows consoles default to a legacy code page; Turkish characters need UTF-8."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8")  # type: ignore[attr-defined]
+        except (AttributeError, ValueError):
+            pass
+
+
+if __name__ == "__main__":
+    sys.exit(main())

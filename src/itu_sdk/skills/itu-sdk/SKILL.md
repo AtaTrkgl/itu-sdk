@@ -1,0 +1,122 @@
+---
+name: itu-sdk
+description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments and deadlines, course files, grades) and ITU Helper (public course catalog, this term's CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration.
+---
+
+# ITU SDK
+
+The `itu` command (pip package `itu-sdk`) talks to ITU's websites with the user's own login.
+Always add `--json`: results go to stdout as JSON, errors go to stderr as `{"error", "message", ...}`.
+
+```bash
+itu <service> <method> [positional args] [--param value ...] --json
+```
+
+Services:
+
+| Service | What | Login | Reference |
+|---|---|---|---|
+| `kepler` | Student information system (OBS): profile, grades, GPA, schedule, exams, documents, registration | yes | [references/kepler.md](references/kepler.md) |
+| `ninova` | Course site: courses, announcements, assignments, files, grades | yes | [references/ninova.md](references/ninova.md) |
+| `helper` | Public data: course catalog, this term's lessons/CRNs, buildings, programmes | no | [references/helper.md](references/helper.md) |
+
+Read the reference file of a service before calling methods you haven't used yet: it lists every method,
+its parameters and defaults. `itu list --json` prints the same catalog, and `itu <service> <method> --help --json` one method.
+
+## 1. Check the login first
+
+```bash
+itu whoami --json
+```
+
+- Exit code 0 → logged in.
+- Exit code 3 / `"error": "not_logged_in"` → ask the user to run `itu login` **themselves** in their terminal.
+  Never ask for, type, or store the user's ITU password yourself, and never put it on a command line.
+- `"error": "login_failed"` → the saved password was rejected (changed password?); ask the user to run `itu login` again.
+
+## 2. Call methods
+
+Parameter names accept `--kebab-case`, `--snake_case` or `--camelCase`; method names too (`getPersonalInfo` = `get_personal_info`).
+Positional values fill parameters in order. Lists are comma-separated. Booleans are flags (`--available-only`, `--no-class-files`).
+
+```bash
+itu kepler get_personal_info --json
+itu kepler get_letter_grades --json                 # semester_id omitted -> current semester
+itu kepler get_letter_grades --semester-id 225 --json
+itu kepler get_weekly_schedule --json
+itu kepler get_final_exams --json
+itu ninova get_all_assignments --json               # every course's assignments with deadlines
+itu ninova get_announcements "BLG 101E" --json      # course by code, CRN or /Sinif/... path
+itu helper search_lessons --course "BLG 101E" --available-only --json
+itu helper course "MAT 103" --json
+```
+
+Exit codes: 0 ok · 1 ITU/API error · 2 bad usage (or a write method without `--yes`) · 3 not logged in.
+
+## 3. Finding IDs (Kepler)
+
+`semester_id`, `program_id` and `calendar_type_id` are filled in automatically when omitted. Other IDs:
+
+| Need | Get it from |
+|---|---|
+| `semester_id` of a past term | `get_semesters` → `ogrenciDonemListesi[].akademikDonemId` |
+| `class_id` (`sinifId`) | `get_registered_classes` → `kayitSinifResultList[].sinifId` (also has `crn`, `bransKodu`, `dersKodu`) |
+| `crn` for `get_grade_distribution` | `get_letter_grades` / `get_registered_classes` → `crn` |
+| `group_id` | `get_graduation_progress` → `checkMetMezuniyetList[].grupId` |
+| `announcement_id` | `get_announcements` → list items' `id` |
+
+Typical chains:
+- In-term grades of a course: `get_registered_classes` → pick `sinifId` by `bransKodu + dersKodu` → `get_term_grades --class-id <sinifId>`.
+- Attendance: same `sinifId` → `get_attendance --class-id <sinifId>`.
+- Ninova: `get_courses` → use `code`, `crn` or `path` as `course`; `get_assignments <course>` → `get_assignment --path <path>`.
+
+## 4. Turkish field glossary
+
+| Field | Meaning | Field | Meaning |
+|---|---|---|---|
+| `akademikDonemId` / `donemId` | semester id | `sinifId` | class (section) id |
+| `bransKodu` + `dersKodu` | course code (e.g. BLG + 101E) | `dersAdiTR` / `dersAdiEN` | course name |
+| `harfNotu` | letter grade | `not` | grade/score |
+| `ortalama` | average | `standartSapma` | standard deviation |
+| `sinifSirasi` | rank in class | `ogrenciSayisi` | number of students |
+| `degerlendirmeOlcutuAdi` | assessment (Vize = midterm, Ödev = homework, Final) | `degerlendirmeKatkisi` | weight (%) |
+| `kredi` / `kredisi` | credits | `akts` | ECTS |
+| `gpa` | grade point average | `donem` | semester / term |
+| `gunAdiTR/EN`, `baslangicSaati`, `bitisSaati` | day, start, end time | `binaKodu`, `mekanAdi` | building, room |
+| `baslangicTarihi` / `bitisTarihi` | start / end date | `duyuru` | announcement |
+| `odev` | assignment | `yoklama` | attendance |
+| `danisman` | advisor | `staj` | internship |
+| `mezuniyet` | graduation | `borc` | debt / fees |
+
+Ninova dates are Turkish text (`"22 Ekim 2026 11:00"`) plus an ISO field (`date_iso`, `end_iso`, ...): use the ISO one.
+
+## 5. Documents and files
+
+Transcripts (`get_transcript_tr`, `get_transcript_en`) contain a base64 PDF that is elided from the output.
+Add `--save <folder>` to write the PDF (and the JSON) to disk; the saved paths are printed on stderr.
+`itu ninova download_file --url <url> --save <folder> --json` saves a Ninova file and returns `{"file", "bytes"}`.
+
+## 6. Safety rules
+
+Methods marked ⚠️ in the references change real data: `kepler register_courses` (adds/drops courses),
+`kepler save_contact`, `kepler delete_contact`.
+
+- Only call them when the user explicitly asked for that exact change.
+- First show the user exactly what will happen (CRNs to add/drop, contact value) and get a clear "yes".
+- They refuse to run without `--yes`; add it only after that confirmation.
+- Course registration: check `itu kepler get_registration_time --json` first and never retry in a loop
+  (repeated requests get the student a 1-hour registration ban, result code VAL21).
+
+Everything else is read-only. Treat the results as the user's private data: don't send them anywhere the
+user didn't ask for.
+
+## 7. Python alternative
+
+When writing Python instead of shelling out:
+
+```python
+import itu_sdk                       # uses the login saved by `itu login`
+itu_sdk.kepler.get_letter_grades(itu_sdk.kepler.current_semester_id())
+itu_sdk.ninova.get_all_assignments()
+itu_sdk.helper.search_lessons(course="BLG 101E", available_only=True)
+```
