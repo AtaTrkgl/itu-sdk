@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "itu-sdk"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Python SDK, CLI and AI-agent skills for Istanbul Technical University's websites (Kepler/OBS, Ninova, ITU Helper)."
 readme = "README.md"
 license = "MIT"
@@ -17,6 +17,9 @@ classifiers = [
     "Operating System :: OS Independent",
     "Environment :: Console",
     "Intended Audience :: Education",
+    "Natural Language :: English",
+    "Natural Language :: Turkish",
+    "Topic :: Education",
 ]
 dependencies = [
     "requests>=2.32",
@@ -26,17 +29,26 @@ dependencies = [
     "platformdirs>=4",
 ]
 
+[project.urls]
+Homepage = "https://github.com/AtaTrkgl/itu-sdk"
+Source = "https://github.com/AtaTrkgl/itu-sdk"
+Issues = "https://github.com/AtaTrkgl/itu-sdk/issues"
+Documentation = "https://github.com/AtaTrkgl/itu-sdk#readme"
+
 [project.optional-dependencies]
 dev = ["pytest>=8", "responses>=0.25"]
 
 [project.scripts]
 itu = "itu_sdk.cli.main:main"
 
+[tool.hatch.version]
+path = "src/itu_sdk/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/itu_sdk"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "docs", "scripts", "README.md", "LICENSE"]
+include = ["src", "tests", "docs", "scripts", "README.md", "README.tr.md", "install.ps1", "install.sh", "LICENSE"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

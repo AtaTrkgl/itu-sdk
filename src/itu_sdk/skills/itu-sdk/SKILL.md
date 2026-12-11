@@ -1,12 +1,16 @@
 ---
 name: itu-sdk
-description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments and deadlines, course files, grades) and ITU Helper (public course catalog, this term's CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration.
+description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments, files, grades) and ITU Helper (public course catalog, CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration, in English or Turkish (not, notlarım, harf notu, vize, ortalama, GNO, ders programı, final sınavı, sınav takvimi, ödev, duyuru, devamsızlık, yoklama, transkript, ders kaydı, kontenjan, mezuniyet, danışman, dönem).
 ---
 
 # ITU SDK
 
 The `itu` command (pip package `itu-sdk`) talks to ITU's websites with the user's own login.
 Always add `--json`: results go to stdout as JSON, errors go to stderr as `{"error", "message", ...}`.
+
+**Language:** most users are Turkish students. Answer in the language the user writes in. ITU's data is in
+Turkish (course names, field names, announcements): keep course codes and names as they are, and translate
+field meanings (see the glossary) only when answering in English.
 
 ```bash
 itu <service> <method> [positional args] [--param value ...] --json
