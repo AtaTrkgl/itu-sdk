@@ -192,7 +192,13 @@ def dispatch(opts: Options, args: list[str]) -> int:
 
 def print_usage() -> int:
     services = "\n".join(f"  [green]{name:<8}[/] {desc}" for name, (_, desc) in registry.SERVICES.items())
-    console.print(USAGE.format(version=__version__, services=services))
+    text = USAGE.format(version=__version__, services=services)
+    if console.is_terminal:
+        from itu_sdk.cli.banner import print_banner
+
+        print_banner(console, __version__)
+        text = text.split("\n", 1)[1].lstrip("\n")  # the banner replaces the title line
+    console.print(text)
     return EXIT_OK
 
 

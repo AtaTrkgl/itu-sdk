@@ -129,3 +129,18 @@ def test_file_link_markup(tmp_path):
     path = tmp_path / "a b.pdf"
     markup = file_link(path)
     assert markup.startswith("[link=file:///") and "a%20b.pdf" in markup
+
+
+def test_banner_only_on_terminals(capsys):
+    from rich.console import Console
+
+    from itu_sdk.cli.banner import LOGO, print_banner
+
+    print_banner(Console(file=open(__import__("os").devnull, "w"), force_terminal=False), "0.0.0")
+    term = Console(force_terminal=True, width=100, legacy_windows=False)
+    with term.capture() as cap:
+        print_banner(term, "9.9.9")
+    assert "|_____|" in cap.get() and "v9.9.9" in cap.get()
+    assert len(LOGO) == 6
+    assert main(["--help"]) == 0
+    assert "|_____|" not in capsys.readouterr().out  # pytest output isn't a terminal: plain help, no logo

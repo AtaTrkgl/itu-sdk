@@ -361,6 +361,10 @@ class Explorer:
 
 
 def run_explorer() -> int:
+    from itu_sdk import __version__
+    from itu_sdk.cli.banner import print_banner
+
+    print_banner(console, __version__, "Interactive explorer: Kepler · Ninova · ITU Helper")
     from itu_sdk.auth import store
 
     try:
