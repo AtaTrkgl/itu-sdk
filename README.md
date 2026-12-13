@@ -53,19 +53,23 @@ itu list                                   # every method, grouped
 itu kepler getPersonalInfo                 # camelCase, snake_case and kebab-case all work
 itu kepler get_letter_grades               # semester_id defaults to the current semester
 itu kepler get_term_grades --class-id 123456
-itu kepler get_transcript_en --save ./out  # writes the PDF
+itu kepler get_transcript_en --save      # writes the PDF to your Downloads folder
 itu ninova get_assignments "BLG 101E"      # course by code, CRN or /Sinif/... path
 itu helper search_lessons --course BLG --day tuesday --available-only
 itu kepler get_final_exams --help          # parameters and docs of one method
 itu logout
 ```
 
-Options (any position): `--json` raw JSON on stdout · `--save DIR` write results/PDFs/files ·
+Options (any position): `--json` raw JSON on stdout · `--save` write results/PDFs to files (`--save=DIR` for another folder) ·
 `--full` keep base64 blobs · `-y/--yes` confirm methods that change data · `-v` debug logging.
 
 Exit codes: `0` ok, `1` ITU/API error, `2` usage error, `3` not logged in.
 
 Methods that change data (`kepler register_courses`, `save_contact`, `delete_contact`) only run with `--yes`.
+
+Downloaded and saved files go to your Downloads folder (e.g. `C:\Users\you\Downloads`),
+unless you pass `--save=DIR` or set `ITU_DOWNLOAD_DIR`. Existing files are never overwritten (`file (1).pdf`).
+The printed path is a clickable link in terminals that support links (Windows Terminal, VS Code, iTerm2, most Linux terminals).
 
 ### Where the login is kept
 

@@ -94,3 +94,38 @@ def test_helper_needs_no_login(monkeypatch, capsys):
     monkeypatch.setattr(helper_mod.ItuHelper, "search_buildings", lambda self, query="": [helper_mod.Building("BBB", "Bilgisayar", "Ayazağa")])
     assert main(["helper", "search_buildings", "bilgisayar", "--json"]) == 0
     assert json.loads(capsys.readouterr().out) == [{"code": "BBB", "name": "Bilgisayar", "campus": "Ayazağa"}]
+
+
+class FakeNinova:
+    def download_file(self, url):
+        return "Ödev 1: rapor.pdf", b"%PDF-1.4 test"
+
+
+@pytest.fixture
+def ninova_sdk(monkeypatch):
+    fake = FakeSDK()
+    fake.site = lambda name: FakeNinova()
+    monkeypatch.setattr(itu_sdk.client.ItuSDK, "from_saved", classmethod(lambda cls, use_cache=True: fake))
+    return fake
+
+
+def test_download_goes_to_downloads_without_overwriting(ninova_sdk, capsys, tmp_path):
+    first = json.loads((main(["ninova", "download_file", "--url", "/x?g1", "--json"]), capsys.readouterr().out)[1])
+    second = json.loads((main(["ninova", "download_file", "--url", "/x?g1", "--json"]), capsys.readouterr().out)[1])
+    downloads = tmp_path / "downloads"
+    assert first["file"] == str((downloads / "Ödev 1_ rapor.pdf").resolve())
+    assert second["file"] == str((downloads / "Ödev 1_ rapor (1).pdf").resolve())
+    assert (downloads / "Ödev 1_ rapor.pdf").read_bytes() == b"%PDF-1.4 test"
+
+
+def test_save_without_folder_uses_downloads(sdk, capsys, tmp_path):
+    assert main(["kepler", "get_transcript_en", "--save", "--json"]) == 0
+    assert len(list((tmp_path / "downloads").glob("kepler_get_transcript_en_*.pdf"))) == 1
+
+
+def test_file_link_markup(tmp_path):
+    from itu_sdk.cli.output import file_link
+
+    path = tmp_path / "a b.pdf"
+    markup = file_link(path)
+    assert markup.startswith("[link=file:///") and "a%20b.pdf" in markup

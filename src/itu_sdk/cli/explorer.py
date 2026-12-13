@@ -17,7 +17,6 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 
 from rich import box
 from rich.console import Console
@@ -35,7 +34,6 @@ from itu_sdk.errors import ITULoginError, KeplerAPIError, NinovaAPIError, NotLog
 from itu_sdk.registry import Method
 
 console = Console()
-OUTPUT_DIR = Path("itu_output")
 TITLES = {"kepler": "Kepler", "ninova": "Ninova", "helper": "ITU Helper"}
 
 
@@ -196,17 +194,69 @@ class Explorer:
         elif method.name == "download_file":
             course = self.pick_course()
             class_files = Confirm.ask("  [yellow]class files instead of course files?[/]", default=False)
-            with console.status("Loading files..."):
-                rows = self.ninova.get_files(course, class_files=class_files)
-            kwargs["url"] = self.pick("Files", rows, ["name", "size", "date", "is_folder"], "file")["url"]
+            kwargs["url"] = self.browse_files(course, class_files, want="file")["url"]
         else:
             if "course" in names:
                 kwargs["course"] = self.pick_course()
             if "class_files" in names:
                 kwargs["class_files"] = Confirm.ask("  [yellow]class files instead of course files?[/]", default=False)
-            if "folder" in names:
-                kwargs["folder"] = Prompt.ask("  [yellow]folder url[/] (Enter = top level)", default="", show_default=False).strip() or None
+            if "folder" in names and "course" in kwargs:
+                kwargs["folder"] = self.browse_files(kwargs["course"], kwargs.get("class_files", False), want="folder")
         return kwargs
+
+    def browse_files(self, course: dict, class_files: bool, want: str = "file"):
+        """
+        Walk a course's file area like a file manager: a number opens a folder (or picks a file),
+        0 / b goes back up. want="file" returns the chosen file's row; want="folder" returns the
+        folder url (None = top level) chosen with Enter.
+        """
+        stack: list[tuple[str, str | None]] = [("", None)]  # (folder name, folder url)
+        while True:
+            folder = stack[-1][1]
+            where = "/".join(name for name, _ in stack[1:]) or "(top level)"
+            with console.status(f"Loading {where}..."):
+                rows = self.ninova.get_files(course, folder=folder, class_files=class_files)
+
+            table = Table(title=f"{'Class' if class_files else 'Course'} files · {escape(where)}",
+                          box=box.SIMPLE, header_style="bold")
+            for col, justify in (("#", "right"), ("Name", "left"), ("Size", "right"), ("Date", "left")):
+                table.add_column(col, justify=justify, style="cyan" if col == "#" else None, overflow="fold")
+            if len(stack) > 1:
+                table.add_row("0", "[dim].. (back)[/]", "", "")
+            for i, row in enumerate(rows, 1):
+                name = f"📁 [bold]{escape(row['name'])}[/]" if row.get("is_folder") else escape(row["name"])
+                table.add_row(str(i), name, "" if row.get("is_folder") else escape(row.get("size") or ""),
+                              escape(row.get("date") or ""))
+            if not rows:
+                table.add_row("", "[dim](empty)[/]", "", "")
+            console.print(table)
+
+            hints = ["number = open folder" + (" / pick file" if want == "file" else "")]
+            if len(stack) > 1:
+                hints.append("0 or b = back")
+            if want == "folder":
+                hints.append("Enter = list this folder")
+            hints.append("q = cancel")
+            raw = Prompt.ask(f"  [yellow]{'file' if want == 'file' else 'folder'}[/] [dim]({' · '.join(hints)})[/]",
+                             default="", show_default=False).strip().lower()
+
+            if raw in ("0", "b", "..", "back") and len(stack) > 1:
+                stack.pop()
+                continue
+            if raw == "" and want == "folder":
+                return folder
+            if raw in ("", "q"):
+                raise ValueError("no file picked" if want == "file" else "")
+            if not (raw.isdigit() and 1 <= int(raw) <= len(rows)):
+                console.print(f"[red]No item {escape(raw)}.[/]")
+                continue
+            row = rows[int(raw) - 1]
+            if row.get("is_folder"):
+                stack.append((row["name"], row["url"]))
+                continue
+            if want == "file":
+                return row
+            console.print("[yellow]That's a file. Open a folder, or press Enter to list this one.[/]")
 
     # ------------------------------------------------------------------ actions
 
@@ -219,8 +269,8 @@ class Explorer:
             data = getattr(client, method.name)(**kwargs)
         if method.name == "download_file":
             filename, content = data
-            target = output.save_download(filename, content, OUTPUT_DIR)
-            console.print(f"[green]Downloaded[/] {escape(str(target))} [dim]({len(content):,} bytes)[/]")
+            target = output.save_download(filename, content)
+            console.print(f"[green]Downloaded[/] {output.file_link(target)} [dim]({len(content):,} bytes)[/]", highlight=False)
             return
         self.show_response(f"{method.service}_{method.name}", output.to_jsonable(data))
 
@@ -246,8 +296,8 @@ class Explorer:
             console.print("[yellow]Nothing to save yet.[/]")
             return
         name, data = self.last
-        for path in output.save_result(name, data, OUTPUT_DIR):
-            console.print(f"[green]Saved[/] {escape(str(path))}")
+        for path in output.save_result(name, data, output.default_download_dir()):
+            console.print(f"[green]Saved[/] {output.file_link(path)}", highlight=False)
 
     # -------------------------------------------------------------------- loop
 

@@ -62,7 +62,7 @@ USAGE = """[bold]itu[/] — Istanbul Technical University from the command line 
 
 [bold]Options[/] (any position)
   --json          raw JSON on stdout (for scripts and AI agents)
-  --save DIR      also write the result to DIR (PDFs and downloads are decoded)
+  --save [DIR]    also write the result to a file (PDFs decoded); default folder: Downloads
   --full          keep base64 blobs (PDFs, photos) in the output
   -y, --yes       confirm a method that changes data (course registration, contacts)
   -v, --verbose   debug logging
@@ -77,6 +77,7 @@ class Options:
     yes: bool = False
     verbose: bool = False
     help: bool = False
+    save_requested: bool = False   # --save given, with or without a folder
 
 
 def split_options(argv: list[str]) -> tuple[Options, list[str]]:
@@ -95,14 +96,13 @@ def split_options(argv: list[str]) -> tuple[Options, list[str]]:
         elif a in ("-h", "--help"):
             opts.help = True
         elif a == "--save" or a.startswith("--save="):
+            # `--save` alone uses the Downloads folder; `--save DIR` / `--save=DIR` a folder of your choice.
+            opts.save_requested = True
             if "=" in a:
-                value = a.split("=", 1)[1]
-            else:
+                opts.save = Path(a.split("=", 1)[1]).expanduser()
+            elif i + 1 < len(argv) and not argv[i + 1].startswith("-") and _looks_like_folder(argv[i + 1]):
                 i += 1
-                if i >= len(argv):
-                    raise UsageError("--save needs a folder.")
-                value = argv[i]
-            opts.save = Path(value)
+                opts.save = Path(argv[i]).expanduser()
         elif a == "--":
             rest.extend(argv[i + 1:])
             break
@@ -110,6 +110,11 @@ def split_options(argv: list[str]) -> tuple[Options, list[str]]:
             rest.append(a)
         i += 1
     return opts, rest
+
+
+def _looks_like_folder(token: str) -> bool:
+    """`--save out` vs `--save BLG101E`: treat the next token as a folder only if it looks like a path."""
+    return any(ch in token for ch in "/\\~.:") or Path(token).is_dir()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -378,15 +383,19 @@ def cmd_call(opts: Options, method: registry.Method, tokens: list[str]) -> int:
 
     if method.name == "download_file" and isinstance(result, tuple):
         filename, content = result
-        target = output.save_download(filename, content, opts.save or Path.cwd())
-        data: Any = {"file": str(target.resolve()), "bytes": len(content)}
+        target = output.save_download(filename, content, opts.save)
+        data: Any = {"file": str(target), "bytes": len(content)}
+        if not opts.json:
+            console.print(f"[green]Downloaded[/] {output.file_link(target)} [dim]({len(content):,} bytes)[/]", highlight=False)
+            return EXIT_OK
     else:
         data = output.to_jsonable(result)
-        if opts.save:
-            for path in output.save_result(f"{method.service}_{method.name}", data, opts.save):
-                err.print(f"[green]Saved[/] {escape(str(path))}")
+        if opts.save_requested:
+            folder = opts.save or output.default_download_dir()
+            for path in output.save_result(f"{method.service}_{method.name}", data, folder):
+                err.print(f"[green]Saved[/] {output.file_link(path)}", highlight=False)
         if not opts.full:
-            hint = "saved with --save" if opts.save else "use --save DIR to write it to a file, or --full"
+            hint = "saved with --save" if opts.save_requested else "use --save to write it to a file, or --full"
             data = output.elide_blobs(data, hint)
 
     if opts.json:

@@ -5,6 +5,7 @@ import pytest
 def isolated_home(tmp_path, monkeypatch):
     """Keep config/session files and credentials out of the real user folders."""
     monkeypatch.setenv("ITU_SDK_HOME", str(tmp_path / "itu-home"))
+    monkeypatch.setenv("ITU_DOWNLOAD_DIR", str(tmp_path / "downloads"))
     monkeypatch.delenv("ITU_USERNAME", raising=False)
     monkeypatch.delenv("ITU_PASSWORD", raising=False)
     return tmp_path / "itu-home"

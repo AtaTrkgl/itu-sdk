@@ -97,8 +97,13 @@ Ninova dates are Turkish text (`"22 Ekim 2026 11:00"`) plus an ISO field (`date_
 ## 5. Documents and files
 
 Transcripts (`get_transcript_tr`, `get_transcript_en`) contain a base64 PDF that is elided from the output.
-Add `--save <folder>` to write the PDF (and the JSON) to disk; the saved paths are printed on stderr.
-`itu ninova download_file --url <url> --save <folder> --json` saves a Ninova file and returns `{"file", "bytes"}`.
+Add `--save` to write the PDF (and the JSON) to the user's Downloads folder, or `--save=<folder>`
+for another folder; the saved paths are printed on stderr.
+Ninova file areas can contain folders (`is_folder: true` in `get_files`). Open one with
+`itu ninova get_files <course> --folder <its url> [--class-files] --json` and go deeper the same way; only files can be
+downloaded.
+`itu ninova download_file --url <url> --json` saves a Ninova file to the user's Downloads folder (never overwriting) and returns
+`{"file", "bytes"}`. Tell the user the full `file` path so they can open it.
 
 ## 6. Safety rules
 

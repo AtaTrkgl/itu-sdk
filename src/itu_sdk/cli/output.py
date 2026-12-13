@@ -5,12 +5,14 @@ from __future__ import annotations
 import base64
 import dataclasses
 import json
+import os
 import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from rich.console import Console
+from rich.markup import escape
 
 from itu_sdk.itu_helper import HelperLesson
 
@@ -62,14 +64,37 @@ def save_result(name: str, data: Any, folder: Path) -> list[Path]:
     path = base.with_suffix(".json")
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     written.insert(0, path)
-    return written
+    return [p.resolve() for p in written]
 
 
-def save_download(filename: str, content: bytes, folder: Path) -> Path:
+def default_download_dir() -> Path:
+    """Where files go when no folder is given: ITU_DOWNLOAD_DIR, else the OS Downloads folder."""
+    env = os.environ.get("ITU_DOWNLOAD_DIR")
+    if env:
+        return Path(env).expanduser()
+    from platformdirs import user_downloads_dir
+
+    return Path(user_downloads_dir())
+
+
+def save_download(filename: str, content: bytes, folder: Path | None = None) -> Path:
+    """Write a downloaded file into `folder` (default: default_download_dir()) without overwriting another file."""
+    folder = folder or default_download_dir()
     folder.mkdir(parents=True, exist_ok=True)
-    target = folder / Path(filename).name
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", Path(filename).name).strip(" .") or "download"
+    target = folder / name
+    stem, suffix, n = target.stem, target.suffix, 1
+    while target.exists():
+        target = folder / f"{stem} ({n}){suffix}"
+        n += 1
     target.write_bytes(content)
-    return target
+    return target.resolve()
+
+
+def file_link(path: Path) -> str:
+    """Rich markup for a clickable path (OSC 8 hyperlink; plain text in terminals without link support)."""
+    path = Path(path).resolve()
+    return f"[link={path.as_uri()}]{escape(str(path))}[/link]"
 
 
 def print_json(data: Any) -> None:

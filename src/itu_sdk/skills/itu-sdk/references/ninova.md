@@ -180,7 +180,10 @@ Source: `/Sinif/{course}/DersDosyalari` · Returns: `list[dict]`
 
 ### `download_file`
 
-Download a file link (`...?g{id}`). Returns (file name, bytes). Raises if the link is a folder.
+Download a file link (`...?g{id}`) from get_files(). Returns (file name, bytes).
+
+Folders (`is_folder: true` in get_files) can't be downloaded: list what's inside with
+get_files(course, folder=url) and download the files from there.
 
 ```bash
 itu ninova download_file --url <url> --json

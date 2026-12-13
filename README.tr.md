@@ -54,19 +54,24 @@ itu list                                   # tüm metotlar, gruplar halinde
 itu kepler getPersonalInfo                 # camelCase, snake_case ve kebab-case yazımlarının hepsi çalışır
 itu kepler get_letter_grades               # semester_id verilmezse içinde bulunulan dönem kullanılır
 itu kepler get_term_grades --class-id 123456
-itu kepler get_transcript_en --save ./out  # PDF'i dosyaya yazar
+itu kepler get_transcript_en --save      # PDF'i İndirilenler klasörüne yazar
 itu ninova get_assignments "BLG 101E"      # ders kodu, CRN veya /Sinif/... yolu ile
 itu helper search_lessons --course BLG --day salı --available-only
 itu kepler get_final_exams --help          # bir metodun parametreleri ve açıklaması
 itu logout
 ```
 
-Seçenekler (herhangi bir konumda): `--json` stdout'a ham JSON · `--save KLASÖR` sonuçları/PDF'leri/dosyaları yaz ·
+Seçenekler (herhangi bir konumda): `--json` stdout'a ham JSON · `--save` sonuçları/PDF'leri dosyaya yaz (başka klasör için `--save=KLASÖR`) ·
 `--full` base64 verileri (PDF, fotoğraf) çıktıda tut · `-y/--yes` veri değiştiren metotları onayla · `-v` ayrıntılı log.
 
 Çıkış kodları: `0` başarılı, `1` İTÜ/API hatası, `2` kullanım hatası, `3` giriş yapılmamış.
 
 Veri değiştiren metotlar (`kepler register_courses`, `save_contact`, `delete_contact`) yalnızca `--yes` ile çalışır.
+
+İndirilen ve kaydedilen dosyalar, `--save=KLASÖR` verilmedikçe veya `ITU_DOWNLOAD_DIR` ayarlanmadıkça İndirilenler
+klasörünüze gider (örn. `C:\Users\siz\Downloads`). Var olan dosyaların üzerine yazılmaz
+(`dosya (1).pdf`). Yazdırılan yol, bağlantıları destekleyen terminallerde (Windows Terminal, VS Code, iTerm2, çoğu
+Linux terminali) tıklanabilir bir bağlantıdır.
 `register_courses` gerçekten ders ekler/bırakır; dikkatli kullanın.
 
 ### Giriş bilgileri nerede saklanır

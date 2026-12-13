@@ -226,13 +226,21 @@ class NinovaAPI(SiteClient):
 
     @endpoint("Files", path="/Sinif/{course}/...?g{id}")
     def download_file(self, url: str) -> tuple[str, bytes]:
-        """Download a file link (`...?g{id}`). Returns (file name, bytes). Raises if the link is a folder."""
+        """
+        Download a file link (`...?g{id}`) from get_files(). Returns (file name, bytes).
+
+        Folders (`is_folder: true` in get_files) can't be downloaded: list what's inside with
+        get_files(course, folder=url) and download the files from there.
+        """
         response = self._send("GET", url)
         if not response.ok:
             raise NinovaAPIError(f"GET {url} -> HTTP {response.status_code}", response.status_code)
         disposition = response.headers.get("Content-Disposition", "")
         if not disposition and "text/html" in response.headers.get("Content-Type", ""):
-            raise NinovaAPIError(f"{url} is a folder or page, not a file.")
+            raise NinovaAPIError(
+                f"{url} is a folder (or a page), not a file. "
+                f"List what's inside with get_files(course, folder={url!r}) and download the files from there."
+            )
         return _filename(disposition) or url.rsplit("?", 1)[-1], response.content
 
     @endpoint("Course", path="/Sinif/{course}/Notlar")
