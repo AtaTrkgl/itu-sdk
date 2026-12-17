@@ -8,7 +8,7 @@
 |---|---|---|
 | `kepler` | Kepler / OBS (obs.itu.edu.tr) | kişisel bilgiler, ortalama, harf notları ve dönem içi notlar, haftalık ders programı, final sınavları, devamsızlık, transkript, mezuniyet durumu, ders kaydı |
 | `ninova` | Ninova (ninova.itu.edu.tr) | dersler, duyurular, ödevler, dosyalar, notlar, yoklama |
-| `helper` | [ITU Helper](https://github.com/itu-helper/data) açık verisi | ders kataloğu, bu dönemin CRN'leri, öğretim üyeleri, derslikler, boş kontenjan (giriş gerekmez) |
+| `helper` | [ITU Helper](https://github.com/itu-helper/data) açık verisi | ders kataloğu, önkoşullar, bölüm ders planları, bu dönemin CRN'leri, öğretim üyeleri, derslikler, boş kontenjan (giriş gerekmez) |
 
 Giriş, İTÜ'nün tek oturum açma sistemi (girisv3) üzerinden düz HTTP istekleriyle yapılır; tarayıcı gerekmez.
 
@@ -57,6 +57,9 @@ itu kepler get_term_grades --class-id 123456
 itu kepler get_transcript_en --save      # PDF'i İndirilenler klasörüne yazar
 itu ninova get_assignments "BLG 101E"      # ders kodu, CRN veya /Sinif/... yolu ile
 itu helper search_lessons --course BLG --day salı --available-only
+itu helper prerequisites "BLG 456E"         # bir dersin önkoşulları
+itu helper course_plan YZVE                # bir bölümün dönem dönem ders planı
+itu helper building Bilgisayar             # kod veya isim: "BBB" de çalışır
 itu kepler get_final_exams --help          # bir metodun parametreleri ve açıklaması
 itu logout
 ```

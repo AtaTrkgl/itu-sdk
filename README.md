@@ -8,7 +8,7 @@ Python SDK, command-line tool and AI-agent skill for Istanbul Technical Universi
 |---|---|---|
 | `kepler` | Kepler / OBS (obs.itu.edu.tr) | profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcripts, graduation progress, course registration |
 | `ninova` | Ninova (ninova.itu.edu.tr) | courses, announcements, assignments, files, grades, attendance |
-| `helper` | [ITU Helper](https://github.com/itu-helper/data) public data | course catalog, this term's CRNs, instructors, rooms, free seats (no login) |
+| `helper` | [ITU Helper](https://github.com/itu-helper/data) public data | course catalog, prerequisites, programme course plans, this term's CRNs, instructors, rooms, free seats (no login) |
 
 Logging in is plain HTTP through ITU's SSO (girisv3), no browser needed.
 
@@ -56,6 +56,9 @@ itu kepler get_term_grades --class-id 123456
 itu kepler get_transcript_en --save      # writes the PDF to your Downloads folder
 itu ninova get_assignments "BLG 101E"      # course by code, CRN or /Sinif/... path
 itu helper search_lessons --course BLG --day tuesday --available-only
+itu helper prerequisites "BLG 456E"         # what you need before taking a course
+itu helper course_plan YZVE                # a programme's semester-by-semester plan
+itu helper building Bilgisayar             # code or name: "BBB" works too
 itu kepler get_final_exams --help          # parameters and docs of one method
 itu logout
 ```
@@ -150,7 +153,7 @@ Releases go to PyPI from GitHub Actions ([publish.yml](https://github.com/AtaTrk
 [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere.
 
 1. Bump `__version__` in `src/itu_sdk/__init__.py` and commit.
-2. Create a GitHub release with tag `v<version>` (e.g. `v0.1.1`). The workflow tests, builds and uploads to PyPI.
+2. Create a GitHub release with tag `v<version>` (e.g. `v0.1.2`). The workflow tests, builds and uploads to PyPI.
 3. For a dry run, start the **Publish** workflow manually: it uploads to TestPyPI instead.
 
 Reverse-engineering notes are in [docs/](https://github.com/AtaTrkgl/itu-sdk/tree/main/docs): the login flow, the Kepler endpoint catalog and the Ninova page map.

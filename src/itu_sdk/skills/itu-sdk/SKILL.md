@@ -1,6 +1,6 @@
 ---
 name: itu-sdk
-description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments, files, grades) and ITU Helper (public course catalog, CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration, in English or Turkish (not, notlarım, harf notu, vize, ortalama, GNO, ders programı, final sınavı, sınav takvimi, ödev, duyuru, devamsızlık, yoklama, transkript, ders kaydı, kontenjan, mezuniyet, danışman, dönem).
+description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments, files, grades) and ITU Helper (public course catalog, prerequisites, programme course plans, CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration, in English or Turkish (not, notlarım, harf notu, vize, ortalama, GNO, ders programı, final sınavı, sınav takvimi, ödev, duyuru, devamsızlık, yoklama, transkript, ders kaydı, kontenjan, mezuniyet, danışman, dönem, ders planı, önkoşul, bina).
 ---
 
 # ITU SDK
@@ -22,7 +22,7 @@ Services:
 |---|---|---|---|
 | `kepler` | Student information system (OBS): profile, grades, GPA, schedule, exams, documents, registration | yes | [references/kepler.md](references/kepler.md) |
 | `ninova` | Course site: courses, announcements, assignments, files, grades | yes | [references/ninova.md](references/ninova.md) |
-| `helper` | Public data: course catalog, this term's lessons/CRNs, buildings, programmes | no | [references/helper.md](references/helper.md) |
+| `helper` | Public data: course catalog, prerequisites, programme course plans (ders planı), this term's lessons/CRNs, buildings, programmes | no | [references/helper.md](references/helper.md) |
 
 Read the reference file of a service before calling methods you haven't used yet: it lists every method,
 its parameters and defaults. `itu list --json` prints the same catalog, and `itu <service> <method> --help --json` one method.
@@ -53,6 +53,9 @@ itu ninova get_all_assignments --json               # every course's assignments
 itu ninova get_announcements "BLG 101E" --json      # course by code, CRN or /Sinif/... path
 itu helper search_lessons --course "BLG 101E" --available-only --json
 itu helper course "MAT 103" --json
+itu helper prerequisites "BLG 456E" --json         # all_of = AND of OR-groups, with minimum grades
+itu helper course_plan YZVE --json                 # programme by code or name; newest plan version
+itu helper building Bilgisayar --json              # buildings/programmes: code or name both work
 ```
 
 Exit codes: 0 ok · 1 ITU/API error · 2 bad usage (or a write method without `--yes`) · 3 not logged in.

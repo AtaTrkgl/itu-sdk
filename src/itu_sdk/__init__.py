@@ -24,7 +24,7 @@ from itu_sdk.itu_helper import ItuHelper
 from itu_sdk.session import ITUSession
 from itu_sdk.sites import CRNResult, KeplerAPI, NinovaAPI, SiteClient
 
-__version__ = "0.1.1"
+__version__ = "0.1.2"
 
 __all__ = [
     "ItuSDK", "ITUSession", "SiteClient", "SITES",

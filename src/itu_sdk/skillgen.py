@@ -31,7 +31,7 @@ plain lists/dicts. Read-only.
 `get_courses`. If a code matches several classes, use the CRN. `path` arguments of `get_announcement` /
 `get_assignment` come from the `path` field of `get_announcements` / `get_assignments`. Dates come as
 Turkish text plus an ISO `*_iso` field.""",
-    "helper": """ITU Helper (github.com/itu-helper/data) publishes ITU's public course catalog and this term's lessons.
+    "helper": """ITU Helper (github.com/itu-helper/data) publishes ITU's public course catalog, prerequisites, programme course plans (ders planları) and this term's lessons.
 **No login needed.** Course codes are case/space-insensitive (`"blg101e"` = `"BLG 101E"`); text search ignores
 Turkish characters. A *lesson* is one section (CRN) of a course; lessons include `sessions` (day/start/end/room)
 and `seats_left`.""",

@@ -16,6 +16,7 @@ kept in memory. Field order follows ITU Helper's own JS SDK (js/src/itu_helper.j
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import unicodedata
 from dataclasses import dataclass, field
@@ -99,6 +100,15 @@ class Programme:
     level: str              # "LS" (bachelor), "OL" (associate), ...
 
 
+@dataclass
+class CoursePlan:
+    """One version of a programme's course plan from course_plans.txt."""
+    faculty: str            # "Bilgisayar ve Bilişim Fakültesi"
+    programme: str          # "Yapay Zeka ve Veri Mühendisliği (İngilizce) Lisans"
+    version: str            # "2021-2022 / Güz Dönemi Sonrası"
+    semesters: list[list[dict]]  # per semester: {"code"} or {"group", "options": [codes]}
+
+
 class ItuHelper:
     def __init__(self, base_url: str = DATA_URL, timeout: float = 30) -> None:
         self.base_url = base_url.rstrip("/")
@@ -108,6 +118,7 @@ class ItuHelper:
         self._lessons: dict[str, HelperLesson] | None = None
         self._buildings: dict[str, Building] | None = None
         self._programmes: dict[str, Programme] | None = None
+        self._plans: list[CoursePlan] | None = None
         self.available: bool | None = None  # None = not tried yet, False = last download failed
 
     def connect(self) -> bool:
@@ -160,14 +171,29 @@ class ItuHelper:
         return [l for l in self.lessons().values() if _norm_code(l.course_code) == code]
 
     @endpoint("Lookup", path="building_codes.psv")
-    def building(self, code: str) -> Building | None:
-        """A building by code, e.g. "BBB": name and campus."""
-        return self.buildings().get(code.strip().upper())
+    def building(self, query: str) -> Building | None:
+        """
+        A building by code or name: "BBB", "Bilgisayar", "bilgisayar ve bilisim" all find the same building.
+        An exact code wins; otherwise the best name match (see search_buildings for every match).
+        """
+        exact = self.buildings().get(query.strip().upper())
+        if exact:
+            return exact
+        found = self.search_buildings(query)
+        return found[0] if found else None
 
     @endpoint("Lookup", path="programme_codes.psv")
-    def programme(self, code: str) -> Programme | None:
-        """A programme by code, e.g. "YZVE_LS": name, faculty and level."""
-        return self.programmes().get(code.strip().upper())
+    def programme(self, query: str) -> Programme | None:
+        """
+        A programme by code or name: "YZVE", "YZVE_LS", "Yapay Zeka" find the same programme.
+        An exact code wins; otherwise the best name match (see search_programmes for every match).
+        """
+        code = query.strip().upper()
+        exact = self.programmes().get(code) or self.programmes().get(code.rsplit("_", 1)[0])
+        if exact:
+            return exact
+        found = self.search_programmes(query)
+        return found[0] if found else None
 
     # ------------------------------------------------------------------- search
 
@@ -279,19 +305,154 @@ class ItuHelper:
 
     @endpoint("Search", path="building_codes.psv")
     def search_buildings(self, query: str = "") -> list[Building]:
-        """Buildings whose code, name or campus contains the query ("bilgisayar", "maçka", "BBB")."""
+        """Buildings by code, name or campus, best matches first: "BBB", "bilgisayar", "maçka"."""
         q = _fold(query)
-        return [b for b in self.buildings().values() if not q or q in _fold(f"{b.code} {b.name} {b.campus}")]
+        scored = []
+        for b in self.buildings().values():
+            score = _match_score(q, _fold(b.code), _fold(b.name), _fold(b.campus))
+            if score:
+                scored.append((score, b.code, b))
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        return [b for _, _, b in scored]
 
     @endpoint("Search", path="programme_codes.psv")
     def search_programmes(self, query: str = "", level: str | None = None) -> list[Programme]:
-        """Programmes whose code, name or faculty contains the query. level: "LS" (bachelor), "OL", ..."""
-        q = _fold(query)
-        return [
-            p for p in self.programmes().values()
-            if (not q or q in _fold(f"{p.code} {p.name} {p.faculty}"))
-            and (not level or p.level.upper() == level.strip().upper())
+        """
+        Programmes by code, name or faculty, best matches first: "YZVE", "yapay zeka", "bilgisayar".
+        level: "LS" (bachelor), "OL" (associate), ...
+        """
+        q = _fold(query.rsplit("_", 1)[0] if "_" in query else query)
+        scored = []
+        for p in self.programmes().values():
+            if level and p.level.upper() != level.strip().upper():
+                continue
+            score = _match_score(q, _fold(p.code), _fold(p.name), _fold(p.faculty))
+            if score:
+                scored.append((score, p.code, p))
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        return [p for _, _, p in scored]
+
+    # ------------------------------------------------------------ prerequisites
+
+    @endpoint("Prerequisites", path="courses.psv")
+    def prerequisites(self, code: str) -> dict:
+        """
+        A course's prerequisites, parsed from ITU's text.
+
+        `all_of` is a list of groups; you need one course from **every** group (AND of ORs), each with its
+        minimum grade. Example for "(MAT 103 MIN DD veya MAT 103E MIN DD) ve FIZ 101 MIN DD":
+        all_of = [[MAT 103 ≥DD, MAT 103E ≥DD], [FIZ 101 ≥DD]]. `text` is ITU's original wording, `note` is set when
+        ITU states a condition that isn't a course list (e.g. a programme or credit requirement).
+        """
+        course = self.course(code)
+        if course is None:
+            raise ValueError(f"Unknown course {code!r}.")
+        groups, note = parse_requirements(course.requirements)
+        titles = self.courses()
+        all_of = [
+            [{"code": c, "min_grade": g, "title": titles[c].title if c in titles else ""} for c, g in group]
+            for group in groups
         ]
+        return {
+            "course": course.code, "title": course.title, "has_prerequisites": bool(all_of) or bool(note),
+            "all_of": all_of, "note": note, "text": course.requirements,
+        }
+
+    @endpoint("Prerequisites", path="courses.psv")
+    def required_for(self, code: str) -> list[dict]:
+        """Courses that list this course as a prerequisite (what taking it unlocks): [{code, title}]."""
+        wanted = _norm_code(code)
+        out = []
+        for c in self.courses().values():
+            groups, _ = parse_requirements(c.requirements)
+            if any(req == wanted for group in groups for req, _ in group):
+                out.append({"code": c.code, "title": c.title})
+        out.sort(key=lambda d: d["code"])
+        return out
+
+    # ------------------------------------------------------------- course plans
+
+    @endpoint("Course plans", path="course_plans.txt")
+    def search_course_plans(self, query: str = "", faculty: str | None = None) -> list[dict]:
+        """
+        Programmes that have a course plan (ders planı), best matches first: [{faculty, programme, versions}].
+        query matches the programme name or code ("yapay zeka", "YZVE"); faculty filters by faculty name.
+        `versions` are the plan versions (e.g. "2021-2022 / Güz Dönemi Sonrası"), oldest first.
+        """
+        q = _fold(query)
+        code_name = self.programme(query).name if q and self._is_programme_code(query) else None
+        fq = _fold(faculty or "")
+        by_programme: dict[tuple[str, str], list[str]] = {}
+        for plan in self.course_plans():
+            by_programme.setdefault((plan.faculty, plan.programme), []).append(plan.version)
+        scored = []
+        for (fac, prog), versions in by_programme.items():
+            if fq and fq not in _fold(fac):
+                continue
+            score = 100 if code_name and prog == code_name else _match_score(q, "", _fold(prog))
+            if score:
+                scored.append((score, prog, {"faculty": fac, "programme": prog, "versions": versions}))
+        scored.sort(key=lambda t: (-t[0], t[1]))
+        return [d for _, _, d in scored]
+
+    @endpoint("Course plans", path="course_plans.txt")
+    def course_plan(self, programme: str, version: str | None = None) -> dict:
+        """
+        A programme's course plan, semester by semester.
+
+        programme: name or code ("Yapay Zeka ve Veri Mühendisliği", "YZVE", "bilgisayar mühendisliği (ingilizce)").
+        version:   part of a plan version name ("2021"); default = the newest version.
+        Each semester lists required courses ({code, title, credits, ects}) and elective groups
+        ({group, options: [course codes]}): pick one course from each group's options.
+        """
+        matches = self.search_course_plans(programme)
+        if not matches:
+            raise ValueError(f"No course plan matches {programme!r}. Try search_course_plans.")
+        best = matches[0]
+        exact = [m for m in matches if _fold(m["programme"]) == _fold(programme)]
+        if not exact and len(matches) > 1 and _match_score(_fold(programme), "", _fold(matches[1]["programme"])) == \
+                _match_score(_fold(programme), "", _fold(best["programme"])) and not self._is_programme_code(programme):
+            names = "; ".join(m["programme"] for m in matches[:8])
+            raise ValueError(f"{programme!r} matches several programmes: {names}. Use the full name or the code.")
+        best = exact[0] if exact else best
+
+        plans = [p for p in self.course_plans() if p.faculty == best["faculty"] and p.programme == best["programme"]]
+        if version:
+            chosen = [p for p in plans if _fold(version) in _fold(p.version)]
+            if not chosen:
+                raise ValueError(f"No version matching {version!r}. Versions: {'; '.join(p.version for p in plans)}")
+            plan = chosen[-1]
+        else:
+            plan = plans[-1]
+
+        courses = self.courses()
+        semesters = []
+        for i, items in enumerate(plan.semesters, 1):
+            out, credits = [], 0.0
+            for item in items:
+                if "group" in item:
+                    out.append(dict(item))
+                    continue
+                c = courses.get(_norm_code(item["code"]))
+                out.append({"code": item["code"], "title": c.title if c else "", "credits": c.credits if c else None,
+                            "ects": c.ects if c else None})
+                credits += (c.credits or 0) if c else 0
+            semesters.append({"semester": i, "courses": out, "required_credits": credits})
+        return {
+            "faculty": plan.faculty, "programme": plan.programme, "version": plan.version,
+            "versions": [p.version for p in plans], "semesters": semesters,
+        }
+
+    def course_plans(self) -> list[CoursePlan]:
+        """Every plan version of every programme, parsed from course_plans.txt."""
+        with self._lock:
+            if self._plans is None:
+                self._plans = parse_course_plans(self._text("course_plans.txt"))
+            return self._plans
+
+    def _is_programme_code(self, text: str) -> bool:
+        code = text.strip().upper()
+        return bool(code) and " " not in code and (code in self.programmes() or code.rsplit("_", 1)[0] in self.programmes())
 
     # -------------------------------------------------------------- whole files
 
@@ -339,17 +500,101 @@ class ItuHelper:
 
     # ----------------------------------------------------------------- private
 
-    def _rows(self, filename: str, min_fields: int) -> list[list[str]]:
+    def _text(self, filename: str) -> str:
         log.debug("Downloading ITU Helper %s...", filename)
-        response = requests.get(f"{self.base_url}/{filename}", timeout=self.timeout)
-        response.raise_for_status()
+        for attempt in (1, 2, 3):  # raw.githubusercontent.com sometimes stalls; a retry usually goes through
+            try:
+                response = requests.get(f"{self.base_url}/{filename}", timeout=self.timeout)
+                response.raise_for_status()
+                break
+            except (requests.ConnectionError, requests.Timeout):
+                if attempt == 3:
+                    raise
+                log.info("ITU Helper download of %s failed, retrying (%d/3)...", filename, attempt + 1)
         response.encoding = "utf-8"
+        return response.text
+
+    def _rows(self, filename: str, min_fields: int) -> list[list[str]]:
         rows = []
-        for line in response.text.splitlines():
+        for line in self._text(filename).splitlines():
             fields = line.split("|")
             if len(fields) >= min_fields:
                 rows.append(fields)
         return rows
+
+
+_REQ_RE = re.compile(r"([A-Za-zÇĞİÖŞÜçğıöşü]{2,4})\s*(\d{3}[A-Za-z]{0,3})\s+MIN\s+([A-Z]{2})")
+
+
+def parse_requirements(text: str) -> tuple[list[list[tuple[str, str]]], str | None]:
+    """
+    ITU prerequisite text -> (AND-groups of OR-alternatives as (course code, min grade), note).
+
+        "(MAT 103 MIN DDveya MAT 103E MIN DD)ve FIZ 101 MIN DD"
+        -> ([[("MAT 103", "DD"), ("MAT 103E", "DD")], [("FIZ 101", "DD")]], None)
+
+    Courses joined by "veya" (or) share a group; "ve" (and) starts a new one. Text that isn't a
+    course list (e.g. "Yok", programme or credit conditions) comes back as `note`.
+    """
+    text = " ".join((text or "").split())
+    if not text or _fold(text) in ("yok", "-"):
+        return [], None
+    groups: list[list[tuple[str, str]]] = []
+    last_end = None
+    for match in _REQ_RE.finditer(text):
+        code = _norm_code(f"{match[1]} {match[2]}")
+        between = _fold(text[last_end:match.start()]) if last_end is not None else ""
+        if groups and "veya" in between:
+            if all(code != c for c, _ in groups[-1]):
+                groups[-1].append((code, match[3]))
+        else:
+            groups.append([(code, match[3])])
+        last_end = match.end()
+    rest = _REQ_RE.sub("", text)
+    rest = re.sub(r"\b(ve|veya)\b|ve(?=\s*\()|veya(?=\s*\()|[()]", " ", rest)
+    leftover = " ".join(rest.split()).strip()
+    note = text if (leftover and len(leftover) > 3) or not groups else None
+    return groups, note
+
+
+def parse_course_plans(text: str) -> list[CoursePlan]:
+    """
+    course_plans.txt -> CoursePlan list. Layout: "# faculty", "## programme", "### plan version", then one line
+    per semester with items separated by "=": a course code, or "[Group title*(CODE|CODE|...)]" for electives.
+    """
+    plans: list[CoursePlan] = []
+    faculty = programme = ""
+    current: CoursePlan | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("#"):
+            level = len(line) - len(line.lstrip("#"))
+            title = line[level:].strip()
+            if level == 1:
+                faculty, current = title, None
+            elif level == 2:
+                programme, current = title, None
+            elif level == 3:
+                current = CoursePlan(faculty, programme, title, [])
+                plans.append(current)
+            continue
+        if current is None:
+            continue
+        semester = []
+        for item in (part.strip() for part in line.split("=")) if line else []:
+            if not item:
+                continue
+            if item.startswith("["):
+                title, _, options = item[1:-1 if item.endswith("]") else None].partition("*")
+                codes = [o.strip() for o in options.strip().strip("()").split("|") if o.strip()]
+                semester.append({"group": title.strip(), "options": codes})
+            else:
+                semester.append({"code": item})
+        current.semesters.append(semester)
+    for plan in plans:  # blank lines at the end are not semesters
+        while plan.semesters and not plan.semesters[-1]:
+            plan.semesters.pop()
+    return [p for p in plans if any(p.semesters)]
 
 
 def _norm_code(code: str) -> str:

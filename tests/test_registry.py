@@ -7,7 +7,7 @@ from itu_sdk.sites.ninova import NinovaAPI
 
 INTERNAL = {"login", "jwt", "invalidate_jwt", "export_jwt", "load_jwt", "get", "post", "current_semester_id",
             "decode_pdf", "page", "course_path", "login_done", "session_expired", "ensure_logged_in", "url",
-            "connect", "course_title", "course_label", "courses", "lessons", "buildings", "programmes"}
+            "connect", "course_title", "course_label", "courses", "lessons", "buildings", "programmes", "course_plans"}
 
 
 def public_methods(cls):

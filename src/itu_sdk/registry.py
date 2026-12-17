@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 SERVICES: dict[str, tuple[type, str]] = {
     "kepler": (KeplerAPI, "Kepler / OBS student system (obs.itu.edu.tr): profile, grades, schedule, exams, registration, documents"),
     "ninova": (NinovaAPI, "Ninova course site (ninova.itu.edu.tr): courses, announcements, assignments, files, grades"),
-    "helper": (ItuHelper, "ITU Helper public data (no login): course catalog, this term's CRNs, buildings, programmes"),
+    "helper": (ItuHelper, "ITU Helper public data (no login): course catalog, prerequisites, course plans, this term's CRNs, buildings, programmes"),
 }
 
 
