@@ -31,6 +31,12 @@ plain lists/dicts. Read-only.
 `get_courses`. If a code matches several classes, use the CRN. `path` arguments of `get_announcement` /
 `get_assignment` come from the `path` field of `get_announcements` / `get_assignments`. Dates come as
 Turkish text plus an ISO `*_iso` field.""",
+    "portal": """ITU Portal (portal.itu.edu.tr): campus services. Read-only.
+JSON methods (`get_food_menu`, `get_card_balance`, `get_notifications`, `get_events`, `get_internet_quota`,
+`get_help_tickets`) return cleaned English keys. Page methods (`get_card_transactions`, `get_dormitory`,
+`get_internships`, ...) return the page as sections: `[{"title", "rows": [...]}]` for tables with headers or
+`[{"title", "fields": {...}}]` for label/value tables, with Portal's Turkish labels as keys.
+`get_food_menu --day 2026-12-17 --meal dinner` answers "what's for lunch/dinner (yemekhanede ne var)".""",
     "helper": """ITU Helper (github.com/itu-helper/data) publishes ITU's public course catalog, prerequisites, programme course plans (ders planları) and this term's lessons.
 **No login needed.** Course codes are case/space-insensitive (`"blg101e"` = `"BLG 101E"`); text search ignores
 Turkish characters. A *lesson* is one section (CRN) of a course; lessons include `sessions` (day/start/end/room)

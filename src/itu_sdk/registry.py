@@ -23,6 +23,7 @@ from itu_sdk._endpoint import ATTR, EndpointInfo
 from itu_sdk.itu_helper import ItuHelper
 from itu_sdk.sites.kepler import KeplerAPI
 from itu_sdk.sites.ninova import NinovaAPI
+from itu_sdk.sites.portal import PortalAPI
 
 if TYPE_CHECKING:
     from itu_sdk.client import ItuSDK
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 SERVICES: dict[str, tuple[type, str]] = {
     "kepler": (KeplerAPI, "Kepler / OBS student system (obs.itu.edu.tr): profile, grades, schedule, exams, registration, documents"),
     "ninova": (NinovaAPI, "Ninova course site (ninova.itu.edu.tr): courses, announcements, assignments, files, grades"),
+    "portal": (PortalAPI, "ITU Portal (portal.itu.edu.tr): cafeteria menu, campus card balance and transactions, notifications, internet quota, dormitory, scholarships, internships, parking"),
     "helper": (ItuHelper, "ITU Helper public data (no login): course catalog, prerequisites, course plans, this term's CRNs, buildings, programmes"),
 }
 

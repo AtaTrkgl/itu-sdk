@@ -21,10 +21,12 @@ from itu_sdk.session import Identity, IdentityChooser, ITUSession
 from itu_sdk.sites.base import SiteClient
 from itu_sdk.sites.kepler import KeplerAPI
 from itu_sdk.sites.ninova import NinovaAPI
+from itu_sdk.sites.portal import PortalAPI
 
 SITES: dict[str, type[SiteClient]] = {
     "kepler": KeplerAPI,
     "ninova": NinovaAPI,
+    "portal": PortalAPI,
 }
 
 
@@ -93,6 +95,10 @@ class ItuSDK:
     @property
     def ninova(self) -> NinovaAPI:
         return self.site("ninova")  # type: ignore[return-value]
+
+    @property
+    def portal(self) -> PortalAPI:
+        return self.site("portal")  # type: ignore[return-value]
 
     def login_all(self, *names: str) -> None:
         """Log in to the given sites (default: all). The password is posted once; girisv3 remembers it for the rest."""

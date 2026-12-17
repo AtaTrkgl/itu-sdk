@@ -4,6 +4,7 @@ from itu_sdk import registry
 from itu_sdk.itu_helper import ItuHelper
 from itu_sdk.sites.kepler import KeplerAPI
 from itu_sdk.sites.ninova import NinovaAPI
+from itu_sdk.sites.portal import PortalAPI
 
 INTERNAL = {"login", "jwt", "invalidate_jwt", "export_jwt", "load_jwt", "get", "post", "current_semester_id",
             "decode_pdf", "page", "course_path", "login_done", "session_expired", "ensure_logged_in", "url",
@@ -15,7 +16,7 @@ def public_methods(cls):
 
 
 def test_every_public_method_is_registered():
-    for service, cls in (("kepler", KeplerAPI), ("ninova", NinovaAPI), ("helper", ItuHelper)):
+    for service, cls in (("kepler", KeplerAPI), ("ninova", NinovaAPI), ("portal", PortalAPI), ("helper", ItuHelper)):
         assert {m.name for m in registry.services()[service]} == public_methods(cls), service
 
 

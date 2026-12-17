@@ -35,7 +35,7 @@ from itu_sdk.errors import IdentityChoiceRequired, ITULoginError, KeplerAPIError
 from itu_sdk.registry import Method
 
 console = Console()
-TITLES = {"kepler": "Kepler", "ninova": "Ninova", "helper": "ITU Helper"}
+TITLES = {"kepler": "Kepler", "ninova": "Ninova", "portal": "Portal", "helper": "ITU Helper"}
 
 
 @dataclass
@@ -196,6 +196,11 @@ class Explorer:
             course = self.pick_course()
             class_files = Confirm.ask("  [yellow]class files instead of course files?[/]", default=False)
             kwargs["url"] = self.browse_files(course, class_files, want="file")["url"]
+        elif method.name == "download_internship_document":
+            with console.status("Loading internship documents..."):
+                rows = registry.client_for(self.sdk, "portal").get_internship_documents()
+            kwargs["target"] = self.pick("Internship documents", rows,
+                                         ["document", "kind", "language", "internship"], "document")["target"]
         else:
             if "course" in names:
                 kwargs["course"] = self.pick_course()
@@ -268,7 +273,7 @@ class Explorer:
         client = registry.client_for(self.sdk, method.service)
         with console.status(f"Calling {method.name}..."):
             data = getattr(client, method.name)(**kwargs)
-        if method.name == "download_file":
+        if method.name.startswith("download_") and isinstance(data, tuple):
             filename, content = data
             target = output.save_download(filename, content)
             console.print(f"[green]Downloaded[/] {output.file_link(target)} [dim]({len(content):,} bytes)[/]", highlight=False)

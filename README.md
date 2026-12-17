@@ -8,6 +8,7 @@ Python SDK, command-line tool and AI-agent skill for Istanbul Technical Universi
 |---|---|---|
 | `kepler` | Kepler / OBS (obs.itu.edu.tr) | profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcripts, graduation progress, course registration |
 | `ninova` | Ninova (ninova.itu.edu.tr) | courses, announcements, assignments, files, grades, attendance |
+| `portal` | [ITU Portal](https://portal.itu.edu.tr) | cafeteria menu, campus card balance and transactions, notifications, internet quota, dormitory, scholarships, internships, parking |
 | `helper` | [ITU Helper](https://github.com/itu-helper/data) public data | course catalog, prerequisites, programme course plans, this term's CRNs, instructors, rooms, free seats (no login) |
 
 Logging in is plain HTTP through ITU's SSO (girisv3), no browser needed.
@@ -57,6 +58,7 @@ itu kepler get_term_grades --class-id 123456
 itu kepler get_transcript_en --save      # writes the PDF to your Downloads folder
 itu ninova get_assignments "BLG 101E"      # course by code, CRN or /Sinif/... path
 itu helper search_lessons --course BLG --day tuesday --available-only
+itu portal get_food_menu --meal dinner           # cafeteria menu
 itu helper prerequisites "BLG 456E"         # what you need before taking a course
 itu helper course_plan YZVE                # a programme's semester-by-semester plan
 itu helper building Bilgisayar             # code or name: "BBB" works too
