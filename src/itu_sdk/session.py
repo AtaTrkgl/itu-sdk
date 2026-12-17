@@ -16,13 +16,14 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from typing import TYPE_CHECKING
-from urllib.parse import urljoin
+from dataclasses import asdict, dataclass
+from typing import TYPE_CHECKING, Callable
+from urllib.parse import parse_qs, urljoin, urlparse
 
 import requests
 from bs4 import BeautifulSoup
 
-from itu_sdk.errors import ITULoginError
+from itu_sdk.errors import IdentityChoiceRequired, ITULoginError
 
 if TYPE_CHECKING:
     from itu_sdk.sites.base import SiteClient
@@ -41,6 +42,32 @@ PASSWORD_FIELD = "tbPassword"
 LOGIN_BUTTON = "btnLogin"
 
 
+@dataclass
+class Identity:
+    """One card on Kepler's identity page (Kimlik Seçim): a student record, i.e. one major/programme."""
+    student_no: str     # "070230329" (Öğrenci No)
+    programme: str      # "İşletme Mühendisliği (Ing.)" (Bölüm)
+    level: str          # "Lisans" (Seviye)
+    status: str         # "Aktif", "Transfer-Merkezi.Y.aynı ünv.", ... (Durum)
+    role: str           # "ogrenci" (yetkiAnahtari)
+    href: str           # /login/SetIdentity?... link that selects it
+
+    @property
+    def active(self) -> bool:
+        return "aktif" in self.status.lower()
+
+    def label(self) -> str:
+        parts = [self.programme or self.role, self.level, self.student_no]
+        text = " · ".join(p for p in parts if p)
+        return f"{text} ({self.status})" if self.status else text
+
+    def to_dict(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if k != "href"} | {"active": self.active}
+
+
+IdentityChooser = Callable[[list[Identity]], "Identity | None"]
+
+
 class ITUSession:
     """
     Credentials plus one cookie jar for all ITU sites.
@@ -50,9 +77,18 @@ class ITUSession:
         session.http.get(...)           # requests.Session with every site's cookies
     """
 
-    def __init__(self, username: str, password: str) -> None:
+    def __init__(
+        self, username: str, password: str, student_no: str | None = None,
+        choose_identity: IdentityChooser | None = None,
+    ) -> None:
         self.username = username
         self._password = password
+        # Accounts with several student records (changed major, double major) get an identity page after login.
+        # student_no picks one; otherwise choose_identity(identities) is asked; otherwise IdentityChoiceRequired.
+        self.student_no = (student_no or "").strip() or None
+        self.choose_identity = choose_identity
+        self.identities: list[Identity] = []       # the choices seen on the last identity page
+        self.identity: Identity | None = None       # the one that was picked
 
         self.http = requests.Session()
         self.http.headers["User-Agent"] = USER_AGENT
@@ -89,7 +125,8 @@ class ITUSession:
                  "expires": c.expires, "secure": c.secure}
                 for c in self.http.cookies
             ]
-            return {"username": self.username, "cookies": cookies, "logged_in": sorted(self._logged_in)}
+            return {"username": self.username, "student_no": self.student_no, "cookies": cookies,
+                    "logged_in": sorted(self._logged_in)}
 
     def load_state(self, state: dict) -> bool:
         """
@@ -99,6 +136,8 @@ class ITUSession:
         """
         if not state or state.get("username") != self.username:
             return False
+        if self.student_no and state.get("student_no") != self.student_no:
+            return False  # those cookies belong to another identity (major)
         with self._lock:
             for c in state.get("cookies") or []:
                 self.http.cookies.set(
@@ -110,7 +149,8 @@ class ITUSession:
 
     @staticmethod
     def is_login_page(url: str) -> bool:
-        return LOGIN_HOST in url
+        """girisv3, or Kepler's identity page (still part of logging in, even though it's on obs.itu.edu.tr)."""
+        return LOGIN_HOST in url or "/login/SelectIdentity" in url
 
     # ----------------------------------------------------------------- login
 
@@ -131,7 +171,7 @@ class ITUSession:
                         raise ITULoginError(f"ITU rejected the login: {_login_error(soup)}")
                     response = self._post_login_form(response, soup)
                     posted_password = True
-                elif "SelectIdentity" in response.url:
+                elif "/login/SelectIdentity" in response.url:
                     response = self._select_identity(response, soup)
                 elif (follow := _auto_redirect(response, soup)) is not None:
                     method, url, data = follow
@@ -161,27 +201,72 @@ class ITUSession:
         return self.http.post(urljoin(response.url, form.get("action") or response.url), data=data, timeout=LOGIN_TIMEOUT)
 
     def _select_identity(self, response: requests.Response, soup: BeautifulSoup) -> requests.Response:
-        """Students with several ITU accounts: follow the link of the card whose status is 'aktif'."""
-        log.info("Several ITU accounts found, selecting the active one.")
-        for card in soup.select(".card-body"):
-            rows = card.find_all("tr")
-            if not rows:
-                continue
-            last = rows[-1].get_text(" ").lower()
-            if "durum" in last and "aktif" in last:
-                link = card.find("a", href=True)
-                if link is None:
-                    break
-                href = link["href"]
-                postback = re.match(r"javascript:__doPostBack\('([^']*)','([^']*)'\)", href)
-                if postback:
-                    form = soup.find("form")
-                    data = _form_fields(form) if form else {}
-                    data["__EVENTTARGET"], data["__EVENTARGUMENT"] = postback.groups()
-                    action = urljoin(response.url, (form.get("action") if form else None) or response.url)
-                    return self.http.post(action, data=data, timeout=LOGIN_TIMEOUT)
-                return self.http.get(urljoin(response.url, href), timeout=LOGIN_TIMEOUT)
-        raise ITULoginError("Couldn't find the active account on the identity selection page.")
+        """
+        Kepler's "Kimlik Seçim" page: the account has several student records (e.g. the old and the new major
+        after a transfer, or a double major). Pick the one in `student_no`, else ask `choose_identity`,
+        else raise IdentityChoiceRequired so the caller can ask the user.
+        """
+        identities = parse_identities(soup, response.url)
+        self.identities = identities
+        if not identities:
+            raise ITULoginError("Kepler asked to choose an identity, but none could be read from the page.")
+        chosen = None
+        if self.student_no:
+            chosen = next((i for i in identities if i.student_no == self.student_no), None)
+            if chosen is None:
+                raise IdentityChoiceRequired(
+                    f"This account has no identity with student number {self.student_no}. "
+                    f"Choose one of: {_describe(identities)}", identities)
+        elif len(identities) == 1:
+            chosen = identities[0]
+        elif self.choose_identity is not None:
+            chosen = self.choose_identity(identities)
+            if chosen not in identities:
+                raise IdentityChoiceRequired("No identity (major) was chosen.", identities)
+        else:
+            raise IdentityChoiceRequired(
+                f"This account has {len(identities)} identities (majors); choose one: {_describe(identities)}. "
+                "Run `itu identity <student no>` (Python: ItuSDK(..., student_no=...)).", identities)
+        log.info("Selecting identity %s.", chosen.student_no or chosen.role)
+        self.identity, self.student_no = chosen, chosen.student_no or self.student_no
+        return self.http.get(chosen.href, timeout=LOGIN_TIMEOUT)
+
+
+def parse_identities(soup: BeautifulSoup, base_url: str) -> list[Identity]:
+    """The identity cards of Kepler's /login/SelectIdentity page."""
+    identities = []
+    seen = set()
+    for link in soup.select('a[href*="SetIdentity"]'):
+        href = urljoin(base_url, link["href"])
+        if href in seen:
+            continue
+        seen.add(href)
+        card = link.find_parent(class_=re.compile(r"\bcard\b")) or link.parent
+        fields = {}
+        for row in card.find_all("tr"):
+            cells = row.find_all(["th", "td"])
+            if len(cells) >= 2:
+                key = _fold_key(cells[0].get_text(" "))
+                fields[key] = " ".join(cells[1].get_text(" ").split())
+        query = parse_qs(urlparse(href).query)
+        identities.append(Identity(
+            student_no=fields.get("ogrenci no") or (query.get("ogrNo") or [""])[0],
+            programme=fields.get("bolum") or fields.get("program") or "",
+            level=fields.get("seviye", ""),
+            status=fields.get("durum", ""),
+            role=(query.get("yetkiAnahtari") or [""])[0],
+            href=href,
+        ))
+    return identities
+
+
+def _fold_key(text: str) -> str:
+    text = " ".join(text.split()).strip(" :").lower()
+    return text.translate(str.maketrans("çğıöşüİ", "cgiosui")).replace("i̇", "i")
+
+
+def _describe(identities: list[Identity]) -> str:
+    return "; ".join(i.label() for i in identities)
 
 
 # ----------------------------------------------------------------- helpers

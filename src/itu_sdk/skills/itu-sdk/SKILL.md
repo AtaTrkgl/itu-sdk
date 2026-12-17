@@ -37,6 +37,10 @@ itu whoami --json
 - Exit code 3 / `"error": "not_logged_in"` → ask the user to run `itu login` **themselves** in their terminal.
   Never ask for, type, or store the user's ITU password yourself, and never put it on a command line.
 - `"error": "login_failed"` → the saved password was rejected (changed password?); ask the user to run `itu login` again.
+- `"error": "identity_choice_required"` → the account has several majors/student records (changed major, double
+  major) and none is chosen. Show the user the `identities` from the error (programme, student no, status; the
+  `Aktif` one is usually current), ask which major to use, then run `itu identity <student_no>` and retry.
+  `itu identity --json` shows the saved choice; the user can switch any time the same way.
 
 ## 2. Call methods
 
@@ -58,7 +62,7 @@ itu helper course_plan YZVE --json                 # programme by code or name; 
 itu helper building Bilgisayar --json              # buildings/programmes: code or name both work
 ```
 
-Exit codes: 0 ok · 1 ITU/API error · 2 bad usage (or a write method without `--yes`) · 3 not logged in.
+Exit codes: 0 ok · 1 ITU/API error · 2 bad usage (or a write method without `--yes`) · 3 not logged in / login problem.
 
 ## 3. Finding IDs (Kepler)
 

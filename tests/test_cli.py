@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -6,7 +7,15 @@ import itu_sdk.client
 from itu_sdk.cli.main import main
 
 
-class FakeKepler:
+class FakeSite:
+    def ensure_logged_in(self):
+        pass
+
+    def jwt(self):
+        return "jwt"
+
+
+class FakeKepler(FakeSite):
     def __init__(self):
         self.calls = []
 
@@ -29,6 +38,7 @@ class FakeSDK:
     def __init__(self):
         self.kepler = FakeKepler()
         self.saved = 0
+        self.session = SimpleNamespace(identities=[], student_no=None)
 
     def site(self, name):
         return self.kepler
@@ -96,7 +106,7 @@ def test_helper_needs_no_login(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == [{"code": "BBB", "name": "Bilgisayar", "campus": "Ayazağa"}]
 
 
-class FakeNinova:
+class FakeNinova(FakeSite):
     def download_file(self, url):
         return "Ödev 1: rapor.pdf", b"%PDF-1.4 test"
 

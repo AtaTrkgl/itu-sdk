@@ -48,6 +48,7 @@ durumu gösterir. Ardından yeni bir terminal açın (ve yapay zekâ ajanı uygu
 ```bash
 itu login                                  # kullanıcı adı ve şifre sorar; şifre işletim sisteminin anahtarlığına kaydedilir
 itu whoami
+itu identity                               # bölüm değiştirdiyseniz / çift anadal: hangi kimliğin kullanılacağı
 itu                                        # etkileşimli gezgin (menüler, seçim listeleri)
 
 itu list                                   # tüm metotlar, gruplar halinde
@@ -84,6 +85,15 @@ Linux terminali) tıklanabilir bir bağlantıdır.
 - Oturum çerezleri ve Kepler token'ı: kullanıcı önbellek klasöründeki `session.json`; böylece her komutta yeniden giriş yapılmaz.
 - `ITU_USERNAME` / `ITU_PASSWORD` ortam değişkenleri kayıtlı girişin yerine geçer (CI veya anahtarlığı olmayan sunucular için).
 - `ITU_SDK_HOME` iki dosyayı da tek bir klasöre koyar.
+
+### Bölüm mü değiştirdiniz? Birden fazla kimlik
+
+Hesabınızda birden fazla öğrenci kaydı varsa (yatay geçiş, çift anadal), Kepler girişten sonra hangi kimlikle
+devam edileceğini sorar (Kimlik Seçim). `itu login` ve gezgin listeyi gösterip sorar; seçim kaydedilir.
+Sonradan `itu identity <öğrenci-no>` ile değiştirebilir, `itu identity` ile listeyi görebilirsiniz.
+`ITU_STUDENT_NO` ortam değişkeni kaydı geçersiz kılar. Python'da: `ItuSDK(kullanici, sifre, student_no="...")` ya da
+`choose_identity=lambda identities: ...`. Seçim yapılmamışsa giriş `IdentityChoiceRequired` hatası verir
+(`.identities` seçenekleri listeler; `--json` ile `"error": "identity_choice_required"` olarak yazdırılır).
 
 ## Python
 

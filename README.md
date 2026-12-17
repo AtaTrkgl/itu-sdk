@@ -47,6 +47,7 @@ Open a new terminal afterwards (and restart AI agent apps). `python -m itu_sdk .
 ```bash
 itu login                                  # asks for username + password; password goes to the OS keyring
 itu whoami
+itu identity                               # changed major / double major: show or pick which one to use
 itu                                        # interactive explorer (menus, pickers)
 
 itu list                                   # every method, grouped
@@ -81,6 +82,15 @@ The printed path is a clickable link in terminals that support links (Windows Te
 - Session cookies + Kepler token: `session.json` in the user cache folder, so commands don't log in every time.
 - `ITU_USERNAME` / `ITU_PASSWORD` environment variables override the saved login (useful for CI / servers without a keyring).
 - `ITU_SDK_HOME` puts both files in one folder.
+
+### Changed major? Several identities
+
+If your account has more than one student record (you transferred to another major, or have a double major),
+Kepler asks which identity to use after logging in. `itu login` and the explorer show the list and ask; the
+choice is saved, and `itu identity <student-no>` (or `itu identity` to see the list) changes it later.
+`ITU_STUDENT_NO` overrides it. In Python: `ItuSDK(user, password, student_no="...")`, or
+`choose_identity=lambda identities: ...`. Without a choice, logging in raises `IdentityChoiceRequired`
+(its `.identities` lists the options; `--json` prints them with `"error": "identity_choice_required"`).
 
 ## Python
 
@@ -153,7 +163,7 @@ Releases go to PyPI from GitHub Actions ([publish.yml](https://github.com/AtaTrk
 [Trusted Publishing](https://docs.pypi.org/trusted-publishers/), so no API token is stored anywhere.
 
 1. Bump `__version__` in `src/itu_sdk/__init__.py` and commit.
-2. Create a GitHub release with tag `v<version>` (e.g. `v0.1.2`). The workflow tests, builds and uploads to PyPI.
+2. Create a GitHub release with tag `v<version>` (e.g. `v0.2.0`). The workflow tests, builds and uploads to PyPI.
 3. For a dry run, start the **Publish** workflow manually: it uploads to TestPyPI instead.
 
 Reverse-engineering notes are in [docs/](https://github.com/AtaTrkgl/itu-sdk/tree/main/docs): the login flow, the Kepler endpoint catalog and the Ninova page map.

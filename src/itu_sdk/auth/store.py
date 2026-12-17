@@ -1,11 +1,11 @@
 """
 Where `itu login` keeps things between runs.
 
-    username   -> <config dir>/config.json
+    username   -> <config dir>/config.json (with the chosen student number, for accounts with several majors)
     password   -> the OS keyring (Windows Credential Manager, macOS Keychain, Secret Service), service "itu-sdk"
     session    -> <cache dir>/session.json: cookies + Kepler JWT, so each command doesn't log in again
 
-ITU_USERNAME / ITU_PASSWORD always take precedence over saved credentials.
+ITU_USERNAME / ITU_PASSWORD always take precedence over saved credentials, ITU_STUDENT_NO over the saved identity.
 ITU_SDK_HOME moves both files into one folder (handy for tests and containers).
 The password is never written to a file: without a keyring backend, use the environment variables.
 """
@@ -51,11 +51,43 @@ def session_file() -> Path:
 
 # --------------------------------------------------------------- credentials
 
-def saved_username() -> str | None:
+def _config() -> dict:
     try:
-        return json.loads(config_file().read_text(encoding="utf-8")).get("username") or None
+        data = json.loads(config_file().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
     except (OSError, ValueError):
-        return None
+        return {}
+
+
+def saved_username() -> str | None:
+    return _config().get("username") or None
+
+
+def saved_student_no() -> str | None:
+    """Which identity (student number) to use for accounts with several majors: ITU_STUDENT_NO, else `itu identity`."""
+    return os.environ.get("ITU_STUDENT_NO") or _config().get("student_no") or None
+
+
+def saved_identities() -> list[dict]:
+    """The identities Kepler offered at the last login that had a choice (for `itu identity`)."""
+    return list(_config().get("identities") or [])
+
+
+def save_identity(student_no: str | None, identities: list[dict] | None = None) -> None:
+    """Remember which identity to log in as. The cached session is dropped when it changes."""
+    config = _config()
+    if not config.get("username"):
+        raise NotLoggedInError("Not logged in. Run `itu login <username>` first.")
+    changed = (config.get("student_no") or None) != (student_no or None)
+    if student_no:
+        config["student_no"] = student_no
+    else:
+        config.pop("student_no", None)
+    if identities is not None:
+        config["identities"] = identities
+    _write_private(config_file(), json.dumps(config, indent=2, ensure_ascii=False))
+    if changed:
+        clear_session()
 
 
 def load_credentials() -> tuple[str, str]:
@@ -87,10 +119,12 @@ def save_credentials(username: str, password: str) -> None:
         ) from None
     except KeyringError as e:
         raise NotLoggedInError(f"Could not save the password to the OS keyring: {e}") from None
+    config = _config() if previous == username else {}
     if previous and previous != username:
         _keyring_delete(previous)
         clear_session()
-    _write_private(config_file(), json.dumps({"username": username}, indent=2))
+    config["username"] = username
+    _write_private(config_file(), json.dumps(config, indent=2, ensure_ascii=False))
 
 
 def clear_credentials() -> str | None:

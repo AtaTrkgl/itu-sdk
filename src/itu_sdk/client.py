@@ -17,7 +17,7 @@ Adding a site: write a SiteClient subclass, tag its methods with @endpoint and a
 from __future__ import annotations
 
 from itu_sdk.itu_helper import ItuHelper
-from itu_sdk.session import ITUSession
+from itu_sdk.session import Identity, IdentityChooser, ITUSession
 from itu_sdk.sites.base import SiteClient
 from itu_sdk.sites.kepler import KeplerAPI
 from itu_sdk.sites.ninova import NinovaAPI
@@ -29,13 +29,21 @@ SITES: dict[str, type[SiteClient]] = {
 
 
 class ItuSDK:
-    def __init__(self, username: str, password: str) -> None:
-        self.session = ITUSession(username, password)
+    def __init__(
+        self, username: str, password: str, student_no: str | None = None,
+        choose_identity: IdentityChooser | None = None,
+    ) -> None:
+        """
+        student_no:      for accounts with several majors (after a transfer, double major): which student
+                         record to use. Without it, choose_identity(identities) is called when Kepler asks;
+                         without that either, logging in raises IdentityChoiceRequired listing the choices.
+        """
+        self.session = ITUSession(username, password, student_no=student_no, choose_identity=choose_identity)
         self._clients: dict[str, SiteClient] = {}
         self.helper = ItuHelper()  # public data, needs no login
 
     @classmethod
-    def from_saved(cls, use_cache: bool = True) -> "ItuSDK":
+    def from_saved(cls, use_cache: bool = True, choose_identity: IdentityChooser | None = None) -> "ItuSDK":
         """
         Build an SDK from saved credentials: ITU_USERNAME / ITU_PASSWORD if set, otherwise what
         `itu login` stored (username in the config file, password in the OS keyring).
@@ -45,7 +53,7 @@ class ItuSDK:
         from itu_sdk.auth import store
 
         username, password = store.load_credentials()
-        sdk = cls(username, password)
+        sdk = cls(username, password, student_no=store.saved_student_no(), choose_identity=choose_identity)
         if use_cache:
             store.load_session(sdk)
         return sdk
@@ -59,6 +67,16 @@ class ItuSDK:
     @property
     def username(self) -> str:
         return self.session.username
+
+    @property
+    def student_no(self) -> str | None:
+        """The chosen student number, for accounts with several majors (None if Kepler never asked)."""
+        return self.session.student_no
+
+    @property
+    def identities(self) -> list[Identity]:
+        """The identities (majors) Kepler offered at the last login, if it asked."""
+        return list(self.session.identities)
 
     def site(self, name: str) -> SiteClient:
         """The client for a site by name ("kepler", "ninova", ...), created on first use."""

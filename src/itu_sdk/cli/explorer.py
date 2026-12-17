@@ -30,7 +30,8 @@ from itu_sdk.cli import output
 from itu_sdk.cli.args import UsageError, coerce
 from itu_sdk.cli.defaults import Defaults
 from itu_sdk.client import ItuSDK
-from itu_sdk.errors import ITULoginError, KeplerAPIError, NinovaAPIError, NotLoggedInError
+from itu_sdk.cli.identity import with_identity_choice
+from itu_sdk.errors import IdentityChoiceRequired, ITULoginError, KeplerAPIError, NinovaAPIError, NotLoggedInError
 from itu_sdk.registry import Method
 
 console = Console()
@@ -381,16 +382,22 @@ def run_explorer() -> int:
                 console.print(f"[yellow]{escape(str(e))}[/]")
 
     kepler = sdk.kepler
-    try:
+
+    def log_in() -> None:
         with console.status("Logging in to Kepler and Ninova..."):
             try:
                 sdk.login_all("kepler", "ninova")  # password is posted once, girisv3 remembers it for Ninova
+            except IdentityChoiceRequired:
+                raise  # asked below, outside the spinner
             except ITULoginError as e:
                 if not sdk.session.is_logged_in(kepler):
                     raise
                 console.print(Panel(f"{escape(str(e))}\nNinova will try to log in again when you use it.",
                                     title="Ninova login failed", border_style="yellow"))
             kepler.login()  # fetches the JWT
+
+    try:
+        with_identity_choice(sdk, log_in, console, interactive=True)
         with console.status("Connecting to ITU Helper..."):
             sdk.helper.connect()  # only warns on failure: the explorer works without course names
     except ITULoginError as e:

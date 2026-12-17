@@ -30,8 +30,11 @@ from rich.table import Table
 from itu_sdk import __version__, registry
 from itu_sdk.cli import output
 from itu_sdk.cli.args import UsageError, describe_type, missing_required, parse_call
+from itu_sdk.cli.identity import can_ask, identity_table, with_identity_choice
 from itu_sdk.cli.defaults import AUTO_PARAMS, Defaults
-from itu_sdk.errors import ITULoginError, ItuError, KeplerAPIError, NinovaAPIError, NotLoggedInError
+from itu_sdk.errors import (
+    IdentityChoiceRequired, ITULoginError, ItuError, KeplerAPIError, NinovaAPIError, NotLoggedInError,
+)
 
 EXIT_OK, EXIT_API, EXIT_USAGE, EXIT_AUTH = 0, 1, 2, 3
 
@@ -44,6 +47,7 @@ USAGE = """[bold]itu[/] — Istanbul Technical University from the command line 
   [cyan]itu[/]                                  interactive explorer
   [cyan]itu login[/] \\[username] \\[password]      save your ITU login (password stored in the OS keyring)
   [cyan]itu logout[/] | [cyan]itu whoami[/]
+  [cyan]itu identity[/] \\[student-no]            pick the major to use, for accounts with several (changed major)
   [cyan]itu list[/] \\[service]                   list methods ([cyan]--json[/] for a machine-readable catalog)
   [cyan]itu[/] <service> <method> \\[args]        call a method
   [cyan]itu[/] <service> <method> [cyan]--help[/]        show a method's parameters
@@ -133,6 +137,10 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(opts, "usage", str(e), EXIT_USAGE)
     except NotLoggedInError as e:
         return _fail(opts, "not_logged_in", str(e), EXIT_AUTH)
+    except IdentityChoiceRequired as e:
+        return _fail(opts, "identity_choice_required", str(e), EXIT_AUTH,
+                     identities=[i.to_dict() for i in e.identities] or None,
+                     fix="Ask the user which major to use, then run: itu identity <student_no>")
     except ITULoginError as e:
         return _fail(opts, "login_failed", str(e), EXIT_AUTH)
     except KeplerAPIError as e:
@@ -163,6 +171,8 @@ def dispatch(opts: Options, args: list[str]) -> int:
         return cmd_login(opts, rest)
     if command == "logout":
         return cmd_logout(opts)
+    if command in ("identity", "major"):
+        return cmd_identity(opts, rest)
     if command == "whoami":
         return cmd_whoami(opts)
     if command == "list":
@@ -208,8 +218,9 @@ def cmd_login(opts: Options, rest: list[str]) -> int:
 
     password_stdin = "--password-stdin" in rest
     rest = [r for r in rest if r != "--password-stdin"]
+    rest, student_no = _take_option(rest, "--student-no")
     if len(rest) > 2:
-        raise UsageError("Usage: itu login [username] [password]")
+        raise UsageError("Usage: itu login [username] [password] [--student-no N]")
     username = rest[0] if rest else Prompt.ask("ITU username", console=err).strip()
     if len(rest) > 1:
         password = rest[1]
@@ -221,17 +232,25 @@ def cmd_login(opts: Options, rest: list[str]) -> int:
         raise UsageError("Username and password are required.")
     username = username.removesuffix("@itu.edu.tr")
 
-    sdk = ItuSDK(username, password)
-    with _status(opts, "Logging in to Kepler..."):
-        sdk.kepler.login()
+    sdk = ItuSDK(username, password, student_no=student_no)
+
+    def log_in():
+        with _status(opts, "Logging in to Kepler..."):
+            sdk.kepler.login()
+
+    with_identity_choice(sdk, log_in, err, can_ask(opts.json))
     store.save_credentials(username, password)
+    store.save_identity(sdk.student_no, [i.to_dict() for i in sdk.identities] if sdk.identities else None)
     sdk.save_session()
     info = _identity(sdk)
     if opts.json:
         output.print_json({"logged_in": True, **info})
     else:
-        console.print(f"[green]Logged in as[/] [bold]{escape(info['name'] or username)}[/]. "
+        major = f" ({escape(sdk.session.identity.label())})" if sdk.session.identity else ""
+        console.print(f"[green]Logged in as[/] [bold]{escape(info['name'] or username)}[/]{major}. "
                       f"[dim]Password saved in the OS keyring.[/]")
+        if len(sdk.identities) > 1:
+            console.print("[dim]Change the major later with `itu identity`.[/]")
     return EXIT_OK
 
 
@@ -277,13 +296,54 @@ def cmd_logout(opts: Options) -> int:
     return EXIT_OK
 
 
+def cmd_identity(opts: Options, rest: list[str]) -> int:
+    """Show or set which identity (major) to log in as, for accounts with several (changed major, double major)."""
+    from itu_sdk.auth import store
+
+    if len(rest) > 1:
+        raise UsageError("Usage: itu identity [student-no | --clear]")
+    known = store.saved_identities()
+    if rest:
+        value = rest[0].strip()
+        student_no = None if value in ("--clear", "clear", "none") else value
+        if student_no and known:
+            # Also accept the list number shown by `itu identity`.
+            if student_no.isdigit() and len(student_no) <= 2 and 1 <= int(student_no) <= len(known):
+                student_no = known[int(student_no) - 1].get("student_no") or student_no
+            elif student_no not in {d.get("student_no") for d in known}:
+                raise UsageError(f"No identity with student number {student_no}. "
+                                 f"Known: {', '.join(d.get('student_no', '') for d in known)}")
+        store.save_identity(student_no)
+        if opts.json:
+            output.print_json({"student_no": student_no})
+        else:
+            console.print(f"Using identity [bold]{escape(student_no)}[/] from now on." if student_no
+                          else "Identity choice cleared; you'll be asked at the next login.")
+        return EXIT_OK
+
+    current = store.saved_student_no()
+    if opts.json:
+        output.print_json({"student_no": current, "identities": known})
+        return EXIT_OK
+    if not known:
+        console.print(f"Identity: [bold]{escape(current)}[/]" if current else
+                      "Kepler hasn't asked to choose an identity for this account (only one major).")
+        return EXIT_OK
+    console.print(identity_table(known, selected=current))
+    console.print("[dim]Change it with `itu identity <student-no>` (or the # above).[/]")
+    return EXIT_OK
+
+
 def cmd_whoami(opts: Options) -> int:
     from itu_sdk.client import ItuSDK
 
     sdk = ItuSDK.from_saved()
     try:
-        with _status(opts, "Checking the login..."):
-            sdk.kepler.login()
+        def check():
+            with _status(opts, "Checking the login..."):
+                sdk.kepler.login()
+
+        with_identity_choice(sdk, check, err, can_ask(opts.json))
         info = _identity(sdk)
     finally:
         sdk.save_session()
@@ -359,6 +419,13 @@ def cmd_call(opts: Options, method: registry.Method, tokens: list[str]) -> int:
 
     try:
         if sdk is not None:
+            def log_in():  # log in first (if the cached session is gone) so an identity question comes up front
+                with _status(opts, "Logging in..."):
+                    client.ensure_logged_in()
+                    if method.service == "kepler":
+                        sdk.kepler.jwt()
+
+            with_identity_choice(sdk, log_in, err, can_ask(opts.json))
             defaults = Defaults(sdk.kepler)
             for p in missing_required(method, kwargs):
                 if p.name in AUTO_PARAMS:
@@ -428,10 +495,29 @@ def _status(opts: Options, message: str):
     return err.status(message)
 
 
+def _take_option(tokens: list[str], name: str) -> tuple[list[str], str | None]:
+    """Remove `name VALUE` / `name=VALUE` from tokens; returns (rest, value)."""
+    rest, value, i = [], None, 0
+    while i < len(tokens):
+        t = tokens[i]
+        if t == name:
+            if i + 1 >= len(tokens):
+                raise UsageError(f"{name} needs a value.")
+            value, i = tokens[i + 1], i + 2
+            continue
+        if t.startswith(name + "="):
+            value = t.split("=", 1)[1]
+        else:
+            rest.append(t)
+        i += 1
+    return rest, value
+
+
 def _identity(sdk) -> dict:
     claims = sdk.kepler.claims
     return {
         "username": sdk.username,
+        "student_no": sdk.student_no,
         "name": claims.get("display_name") or claims.get("unique_name") or "",
         "token_expires": datetime.fromtimestamp(sdk.kepler.expires_at).isoformat(timespec="minutes"),
     }

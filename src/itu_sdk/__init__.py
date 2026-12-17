@@ -19,18 +19,20 @@ import threading
 from typing import Any
 
 from itu_sdk.client import SITES, ItuSDK
-from itu_sdk.errors import ItuError, ITULoginError, KeplerAPIError, NinovaAPIError, NotLoggedInError
+from itu_sdk.errors import (
+    IdentityChoiceRequired, ItuError, ITULoginError, KeplerAPIError, NinovaAPIError, NotLoggedInError,
+)
 from itu_sdk.itu_helper import ItuHelper
-from itu_sdk.session import ITUSession
+from itu_sdk.session import Identity, ITUSession
 from itu_sdk.sites import CRNResult, KeplerAPI, NinovaAPI, SiteClient
 
-__version__ = "0.1.2"
+__version__ = "0.2.0"
 
 __all__ = [
-    "ItuSDK", "ITUSession", "SiteClient", "SITES",
+    "ItuSDK", "ITUSession", "Identity", "SiteClient", "SITES",
     "KeplerAPI", "CRNResult", "NinovaAPI", "ItuHelper",
     "ItuError", "ITULoginError", "KeplerAPIError", "NinovaAPIError", "NotLoggedInError",
-    "login", "logout", "default_client",
+    "IdentityChoiceRequired", "login", "logout", "default_client",
 ]
 
 _default: ItuSDK | None = None
@@ -46,18 +48,24 @@ def default_client() -> ItuSDK:
         return _default
 
 
-def login(username: str, password: str, save: bool = True) -> ItuSDK:
+def login(username: str, password: str, save: bool = True, student_no: str | None = None,
+          choose_identity=None) -> ItuSDK:
     """
     Log in to Kepler to check the credentials and make this the default client.
     With save=True the username/password are stored like `itu login` does (password in the OS keyring).
+
+    Accounts with several majors (changed major, double major) must pick one: pass student_no, or
+    choose_identity=lambda identities: ... (gets a list of Identity, returns one). Otherwise this raises
+    IdentityChoiceRequired, whose `.identities` lists the choices.
     """
     global _default
     from itu_sdk.auth import store
 
-    sdk = ItuSDK(username, password)
+    sdk = ItuSDK(username, password, student_no=student_no, choose_identity=choose_identity)
     sdk.kepler.login()
     if save:
         store.save_credentials(username, password)
+        store.save_identity(sdk.student_no, [i.to_dict() for i in sdk.identities] if sdk.identities else None)
         sdk.save_session()
     with _default_lock:
         _default = sdk
