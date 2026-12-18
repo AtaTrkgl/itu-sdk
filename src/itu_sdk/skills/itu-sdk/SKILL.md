@@ -1,6 +1,6 @@
 ---
 name: itu-sdk
-description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments, files, grades), Portal (cafeteria menu, campus card balance, notifications, dormitory, scholarships, internships, parking) and ITU Helper (public course catalog, prerequisites, programme course plans, CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration, in English or Turkish (not, notlarım, harf notu, vize, ortalama, GNO, ders programı, final sınavı, sınav takvimi, ödev, duyuru, devamsızlık, yoklama, transkript, ders kaydı, kontenjan, mezuniyet, danışman, dönem, ders planı, önkoşul, bina, yemekhane, yemek menüsü, kampüs kart bakiyesi, yurt, burs, staj, otopark).
+description: Access a student's Istanbul Technical University (ITU / İTÜ) accounts through the `itu` CLI — Kepler/OBS (profile, GPA, letter and in-term grades, weekly schedule, final exams, attendance, transcript PDFs, graduation progress, course registration), Ninova (courses, announcements, assignments, files, grades), Portal (cafeteria menu, campus card balance, notifications, dormitory, scholarships, internships, parking), Yardım (help desk: FAQ search, help tickets to university units) and ITU Helper (public course catalog, prerequisites, programme course plans, CRNs, instructors, rooms, free seats). Use whenever the user asks about their ITU courses, grades, exams, schedule, homework, Ninova, Kepler, OBS, CRNs or course registration, in English or Turkish (not, notlarım, harf notu, vize, ortalama, GNO, ders programı, final sınavı, sınav takvimi, ödev, duyuru, devamsızlık, yoklama, transkript, ders kaydı, kontenjan, mezuniyet, danışman, dönem, ders planı, önkoşul, bina, yemekhane, yemek menüsü, kampüs kart bakiyesi, yurt, burs, staj, otopark, yardım, sıkça sorulan sorular, SSS, yardım bileti, öğrenci işleri'ne sor).
 ---
 
 # ITU SDK
@@ -23,6 +23,7 @@ Services:
 | `kepler` | Student information system (OBS): profile, grades, GPA, schedule, exams, documents, registration | yes | [references/kepler.md](references/kepler.md) |
 | `ninova` | Course site: courses, announcements, assignments, files, grades | yes | [references/ninova.md](references/ninova.md) |
 | `portal` | Campus services: cafeteria menu (yemekhane), campus card balance/transactions, notifications, internet quota, dormitory, scholarships, internships (staj), parking | yes | [references/portal.md](references/portal.md) |
+| `yardim` | Help desk: search FAQs (SSS) of every unit (no login), your help tickets and their answers, open/answer tickets | tickets only | [references/yardim.md](references/yardim.md) |
 | `helper` | Public data: course catalog, prerequisites, programme course plans (ders planı), this term's lessons/CRNs, buildings, programmes | no | [references/helper.md](references/helper.md) |
 
 Read the reference file of a service before calling methods you haven't used yet: it lists every method,
@@ -59,6 +60,8 @@ itu ninova get_announcements "BLG 101E" --json      # course by code, CRN or /Si
 itu helper search_lessons --course "BLG 101E" --available-only --json
 itu portal get_food_menu --meal dinner --json        # cafeteria menu (today; --day 2026-12-17)
 itu portal get_card_balance --json                  # campus card balance
+itu yardim search_faq "öğrenci belgesi" --json       # help-desk FAQs (then get_faq <id>)
+itu yardim get_tickets --json                       # your help tickets (get_ticket <id> for answers)
 itu helper course "MAT 103" --json
 itu helper prerequisites "BLG 456E" --json         # all_of = AND of OR-groups, with minimum grades
 itu helper course_plan YZVE --json                 # programme by code or name; newest plan version
@@ -118,10 +121,12 @@ downloaded.
 ## 6. Safety rules
 
 Methods marked ⚠️ in the references change real data: `kepler register_courses` (adds/drops courses),
-`kepler save_contact`, `kepler delete_contact`.
+`kepler save_contact`, `kepler delete_contact`, `yardim create_ticket` and `yardim reply_ticket` (send a
+message to university staff in the student's name).
 
 - Only call them when the user explicitly asked for that exact change.
-- First show the user exactly what will happen (CRNs to add/drop, contact value) and get a clear "yes".
+- First show the user exactly what will happen (CRNs to add/drop, contact value, the
+  ticket's unit, category, title and full text) and get a clear "yes".
 - They refuse to run without `--yes`; add it only after that confirmation.
 - Course registration: check `itu kepler get_registration_time --json` first and never retry in a loop
   (repeated requests get the student a 1-hour registration ban, result code VAL21).

@@ -35,7 +35,7 @@ from itu_sdk.errors import IdentityChoiceRequired, ITULoginError, KeplerAPIError
 from itu_sdk.registry import Method
 
 console = Console()
-TITLES = {"kepler": "Kepler", "ninova": "Ninova", "portal": "Portal", "helper": "ITU Helper"}
+TITLES = {"kepler": "Kepler", "ninova": "Ninova", "portal": "Portal", "yardim": "Yardım", "helper": "ITU Helper"}
 
 
 @dataclass
@@ -370,7 +370,7 @@ def run_explorer() -> int:
     from itu_sdk import __version__
     from itu_sdk.cli.banner import print_banner
 
-    print_banner(console, __version__, "Interactive explorer: Kepler · Ninova · ITU Helper")
+    print_banner(console, __version__, "Interactive explorer: " + " · ".join(TITLES.values()))
     from itu_sdk.auth import store
 
     try:

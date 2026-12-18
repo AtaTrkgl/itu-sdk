@@ -34,7 +34,7 @@ from itu_sdk.cli.identity import can_ask, identity_table, with_identity_choice
 from itu_sdk.cli.defaults import AUTO_PARAMS, Defaults
 from itu_sdk.errors import (
     IdentityChoiceRequired, ITULoginError, ItuError, KeplerAPIError, NinovaAPIError, NotLoggedInError,
-    PortalAPIError,
+    PortalAPIError, YardimAPIError,
 )
 
 EXIT_OK, EXIT_API, EXIT_USAGE, EXIT_AUTH = 0, 1, 2, 3
@@ -64,6 +64,7 @@ USAGE = """[bold]itu[/] — Istanbul Technical University from the command line 
   itu kepler get-term-grades --class-id 123456
   itu ninova get_assignments "BLG 101E" --json
   itu portal get_food_menu --meal dinner
+  itu yardim search_faq "öğrenci belgesi"
   itu helper search_lessons --course BLG --day tuesday --available-only
 
 [bold]Options[/] (any position)
@@ -151,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
         return _fail(opts, "ninova_error", str(e), EXIT_API, status_code=e.status_code)
     except PortalAPIError as e:
         return _fail(opts, "portal_error", str(e), EXIT_API, status_code=e.status_code)
+    except YardimAPIError as e:
+        return _fail(opts, "yardim_error", str(e), EXIT_API, status_code=e.status_code)
     except (ItuError, ValueError, OSError) as e:
         return _fail(opts, type(e).__name__, str(e), EXIT_API)
     except KeyboardInterrupt:

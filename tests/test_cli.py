@@ -88,7 +88,7 @@ def test_unknown_method_suggests(capsys):
 def test_list_json(capsys):
     assert main(["list", "--json"]) == 0
     catalog = json.loads(capsys.readouterr().out)
-    assert set(catalog) == {"kepler", "ninova", "portal", "helper"}
+    assert set(catalog) == {"kepler", "ninova", "portal", "yardim", "helper"}
     grades = next(m for m in catalog["kepler"] if m["name"] == "get_letter_grades")
     assert grades["params"][0]["auto_default"]
 

@@ -11,6 +11,7 @@ Or, after `itu login` (or with ITU_USERNAME / ITU_PASSWORD set), use the module-
     itu_sdk.kepler.get_semesters()
     itu_sdk.ninova.get_courses()
     itu_sdk.portal.get_food_menu()
+    itu_sdk.yardim.search_faq("transkript")
     itu_sdk.helper.search_courses("robot")
 """
 
@@ -22,18 +23,19 @@ from typing import Any
 from itu_sdk.client import SITES, ItuSDK
 from itu_sdk.errors import (
     IdentityChoiceRequired, ItuError, ITULoginError, KeplerAPIError, NinovaAPIError, NotLoggedInError,
-    PortalAPIError,
+    PortalAPIError, YardimAPIError,
 )
 from itu_sdk.itu_helper import ItuHelper
 from itu_sdk.session import Identity, ITUSession
-from itu_sdk.sites import CRNResult, KeplerAPI, NinovaAPI, PortalAPI, SiteClient
+from itu_sdk.sites import CRNResult, KeplerAPI, NinovaAPI, PortalAPI, SiteClient, YardimAPI
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "ItuSDK", "ITUSession", "Identity", "SiteClient", "SITES",
-    "KeplerAPI", "CRNResult", "NinovaAPI", "PortalAPI", "ItuHelper",
+    "KeplerAPI", "CRNResult", "NinovaAPI", "PortalAPI", "YardimAPI", "ItuHelper",
     "ItuError", "ITULoginError", "KeplerAPIError", "NinovaAPIError", "NotLoggedInError",
+    "PortalAPIError", "YardimAPIError",
     "IdentityChoiceRequired", "login", "logout", "default_client",
 ]
 
@@ -85,7 +87,7 @@ def logout() -> None:
 
 
 def __getattr__(name: str) -> Any:
-    if name in ("kepler", "ninova", "portal"):
+    if name in ("kepler", "ninova", "portal", "yardim"):
         return default_client().site(name)
     if name == "helper":
         return default_client().helper if _default is not None else _public_helper()

@@ -37,6 +37,12 @@ JSON methods (`get_food_menu`, `get_card_balance`, `get_notifications`, `get_eve
 `get_internships`, ...) return the page as sections: `[{"title", "rows": [...]}]` for tables with headers or
 `[{"title", "fields": {...}}]` for label/value tables, with Portal's Turkish labels as keys.
 `get_food_menu --day 2026-12-17 --meal dinner` answers "what's for lunch/dinner (yemekhanede ne var)".""",
+    "yardim": """ITU Yardım (yardim.itu.edu.tr), the university help desk. Before suggesting a ticket, search the
+FAQs (`search_faq "transkript"`, then `get_faq <id>` for the full answer). FAQ methods need no login.
+Tickets: `get_tickets` lists them, `get_ticket <id>` shows the conversation. To open one, find the unit id
+(`get_units`), then `get_ticket_categories <unit_id>` and `get_ticket_categories <unit_id> --category-id <id>`
+for sub-categories. `create_ticket` and `reply_ticket` send a message to university staff: show the user the
+exact unit, category, title and text and get an explicit yes before running them with `--yes`.""",
     "helper": """ITU Helper (github.com/itu-helper/data) publishes ITU's public course catalog, prerequisites, programme course plans (ders planları) and this term's lessons.
 **No login needed.** Course codes are case/space-insensitive (`"blg101e"` = `"BLG 101E"`); text search ignores
 Turkish characters. A *lesson* is one section (CRN) of a course; lessons include `sessions` (day/start/end/room)

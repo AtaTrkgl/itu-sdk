@@ -8,6 +8,7 @@
 |---|---|---|
 | `kepler` | Kepler / OBS (obs.itu.edu.tr) | kişisel bilgiler, ortalama, harf notları ve dönem içi notlar, haftalık ders programı, final sınavları, devamsızlık, transkript, mezuniyet durumu, ders kaydı |
 | `ninova` | Ninova (ninova.itu.edu.tr) | dersler, duyurular, ödevler, dosyalar, notlar, yoklama |
+| `yardim` | [İTÜ Yardım](https://yardim.itu.edu.tr) | yardım masası: SSS arama, yardım biletleriniz, bilet açma ve yanıtlama |
 | `portal` | [ITU Portal](https://portal.itu.edu.tr) | yemekhane menüsü, kampüs kart bakiyesi ve hareketleri, bildirimler, internet kotası, yurt, burs, staj, otopark |
 | `helper` | [ITU Helper](https://github.com/itu-helper/data) açık verisi | ders kataloğu, önkoşullar, bölüm ders planları, bu dönemin CRN'leri, öğretim üyeleri, derslikler, boş kontenjan (giriş gerekmez) |
 
@@ -60,6 +61,7 @@ itu kepler get_transcript_en --save      # PDF'i İndirilenler klasörüne yazar
 itu ninova get_assignments "BLG 101E"      # ders kodu, CRN veya /Sinif/... yolu ile
 itu helper search_lessons --course BLG --day salı --available-only
 itu portal get_food_menu --meal akşam             # yemekhane menüsü
+itu yardim search_faq transkript                 # yardım masası SSS
 itu helper prerequisites "BLG 456E"         # bir dersin önkoşulları
 itu helper course_plan YZVE                # bir bölümün dönem dönem ders planı
 itu helper building Bilgisayar             # kod veya isim: "BBB" de çalışır
