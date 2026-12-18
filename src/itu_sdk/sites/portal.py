@@ -53,8 +53,11 @@ class PortalAPI(SiteClient):
         return super().login_done(url) and "/login.aspx" not in url.lower()
 
     def session_expired(self, response: requests.Response) -> bool:
+        url = response.url.lower()
+        # Expired page methods bounce to /public/error.aspx?type=401 ("Yetkisiz Erişim!"), not to the login page.
         return super().session_expired(response) or (
-            response.url.startswith(self.base_url) and "/login.aspx" in response.url.lower()
+            response.url.startswith(self.base_url)
+            and ("/login.aspx" in url or ("/error.aspx" in url and "type=401" in url))
         )
 
     def login(self) -> None:

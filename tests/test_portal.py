@@ -87,3 +87,11 @@ def test_download_uploaded_document_posts_hidden_fields():
     body = responses.calls[1].request.body
     assert "hfStajBelgeTuruId=2" in body and "hfStajId=555" in body and "btnBelgeIndir=indir" in body
     assert "lbBelgeYukle" not in body
+
+
+def test_401_error_page_means_session_expired():
+    from unittest.mock import Mock
+
+    sdk = ItuSDK("ata", "pw")
+    r = Mock(url="https://portal.itu.edu.tr/public/error.aspx?type=401")
+    assert sdk.portal.session_expired(r)
